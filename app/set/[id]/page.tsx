@@ -12,6 +12,7 @@ import {
   Gamepad2,
   GraduationCap,
   Keyboard,
+  Languages,
   Layers,
   Pencil,
   RotateCcw,
@@ -27,7 +28,7 @@ import { useSet, useStore } from "@/lib/store"
 import { cardOf, masteryFor } from "@/lib/srs"
 import { formatTime, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
-import { isGermanLang } from "@/lib/gender"
+import { cardsMissingArticle, isGermanLang } from "@/lib/gender"
 import { Flashcard } from "@/components/flashcard"
 import { GenderLegend, GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
@@ -58,7 +59,7 @@ const MODES = [
 export default function SetPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
-  const { ready, getProgress, toggleStar, starAll, deleteSet, duplicateSet, resetProgress, touchRecent, state, updateSettings } =
+  const { ready, getProgress, toggleStar, starAll, deleteSet, duplicateSet, resetProgress, touchRecent, state, updateSettings, updateSet } =
     useStore()
   const set = useSet(params.id)
 
@@ -87,6 +88,20 @@ export default function SetPage() {
   const terms = order ? (order.map((id) => set.terms.find((term) => term.id === id)).filter(Boolean) as typeof set.terms) : set.terms
   const current = terms[Math.min(index, terms.length - 1)]
   const starredCount = set.terms.filter((term) => term.starred).length
+  const german = isGermanLang(set.termLang)
+  // Nouns a learner typed or imported without their article. They are already
+  // shown in their gender's colour; this writes the article into the card.
+  const missingArticles = german ? cardsMissingArticle(set.terms) : []
+
+  function fillArticles() {
+    if (!set) return
+    const filled = new Map(missingArticles.map((item) => [item.id, item.to]))
+    if (!filled.size) return
+    updateSet(set.id, {
+      terms: set.terms.map((term) => (filled.has(term.id) ? { ...term, term: filled.get(term.id)! } : term)),
+    })
+    toast.success(`Артикли проставлены: ${filled.size}`)
+  }
 
   function go(step: number) {
     setFlipped(false)
@@ -297,7 +312,13 @@ export default function SetPage() {
       <div className="mt-10">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="display-type text-lg font-extrabold">Термины в модуле ({set.terms.length})</h2>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {missingArticles.length > 0 && (
+              <Button variant="outline" size="sm" className="font-bold" onClick={fillArticles}>
+                <Languages className="size-4" />
+                Проставить артикли ({missingArticles.length})
+              </Button>
+            )}
             {starredCount > 0 && (
               <Button variant="ghost" size="sm" className="font-bold" onClick={() => starAll(set.id, false)}>
                 Снять все звёзды ({starredCount})
@@ -309,7 +330,7 @@ export default function SetPage() {
             </Button>
           </div>
         </div>
-        {isGermanLang(set.termLang) && <GenderLegend className="mb-3" />}
+        {german && <GenderLegend className="mb-3" />}
         <div className="space-y-2">
           {set.terms.map((term) => {
             const card = cardOf(progress, term.id)

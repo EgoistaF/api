@@ -1,13 +1,17 @@
 "use client"
 
 import * as React from "react"
-import { GENDER_COLORS, GENDER_LABELS, GENDER_LEGEND, isGermanLang, splitArticle } from "@/lib/gender"
+import { GENDER_COLORS, GENDER_LABELS, GENDER_LEGEND, genderOf, isGermanLang } from "@/lib/gender"
 import { cn } from "@/lib/utils"
 
 /**
- * A German term with its article in the colour of its gender.
- * Everything that is not an article renders unchanged, so the component is
- * safe to wrap around any card text in any language.
+ * A German term in the colour of its gender.
+ *
+ * A card that writes its article colours the article and leaves the noun
+ * black, which is the convention of German course books. A card that does
+ * not — the usual case for words typed or imported by hand — has its gender
+ * looked up, and the noun itself is coloured, so no noun is left without its
+ * gender. Anything that is not a German noun renders untouched.
  */
 export function GenderTerm({
   text,
@@ -18,14 +22,28 @@ export function GenderTerm({
   lang?: string | null
   className?: string
 }) {
-  const parsed = lang === undefined || isGermanLang(lang) ? splitArticle(text) : null
-  if (!parsed) return <span className={className}>{text}</span>
+  const reading = lang === undefined || isGermanLang(lang) ? genderOf(text) : null
+  if (!reading) return <span className={className}>{text}</span>
+
+  const color = GENDER_COLORS[reading.article]
+  const label = GENDER_LABELS[reading.article]
+
+  if (reading.source === "written") {
+    return (
+      <span className={className}>
+        <span style={{ color }} title={label}>
+          {reading.article}
+        </span>{" "}
+        {reading.noun}
+      </span>
+    )
+  }
+
   return (
     <span className={className}>
-      <span style={{ color: GENDER_COLORS[parsed.article] }} title={GENDER_LABELS[parsed.article]}>
-        {parsed.article}
-      </span>{" "}
-      {parsed.rest}
+      <span style={{ color }} title={`${reading.article} — ${label}`}>
+        {reading.noun}
+      </span>
     </span>
   )
 }
