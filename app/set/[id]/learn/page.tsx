@@ -10,6 +10,7 @@ import { buildLearnRound, cardOf, masteryFor, MAX_BOX } from "@/lib/srs"
 import { answerHint, gradeAnswer, pickRandom, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
@@ -235,6 +236,7 @@ export default function LearnPage() {
   const prompt = askTermFirst ? question.term.term : question.term.definition
   const expected = askTermFirst ? question.term.definition : question.term.term
   const promptLang = askTermFirst ? set.termLang : set.defLang
+  const answerLang = askTermFirst ? set.defLang : set.termLang
   const card = cardOf(progress, question.term.id)
 
   return (
@@ -324,13 +326,20 @@ export default function LearnPage() {
             </div>
           </div>
           <p data-prompt className="mt-5 min-h-[4rem] text-2xl font-bold leading-snug text-balance sm:text-3xl">
-            {prompt}
+            <GenderTerm text={prompt} lang={promptLang} />
           </p>
         </div>
 
         <div className="mt-6">
           {question.kind === "choice" ? (
-            <ChoiceGrid options={options} answerId={question.term.id} selectedId={picked} disabled={verdict !== "idle"} onSelect={selectChoice} />
+            <ChoiceGrid
+              options={options}
+              answerId={question.term.id}
+              selectedId={picked}
+              disabled={verdict !== "idle"}
+              onSelect={selectChoice}
+              lang={answerLang}
+            />
           ) : (
             <WrittenInput
               value={input}
@@ -347,7 +356,7 @@ export default function LearnPage() {
         </div>
 
         {(question.kind === "written" || verdict === "wrong") && (
-          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={goNext} />
+          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={goNext} lang={answerLang} />
         )}
       </div>
     </StudyShell>

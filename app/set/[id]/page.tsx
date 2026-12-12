@@ -27,7 +27,9 @@ import { useSet, useStore } from "@/lib/store"
 import { cardOf, masteryFor } from "@/lib/srs"
 import { formatTime, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
+import { isGermanLang } from "@/lib/gender"
 import { Flashcard } from "@/components/flashcard"
+import { GenderLegend, GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -307,13 +309,16 @@ export default function SetPage() {
             </Button>
           </div>
         </div>
+        {isGermanLang(set.termLang) && <GenderLegend className="mb-3" />}
         <div className="space-y-2">
           {set.terms.map((term) => {
             const card = cardOf(progress, term.id)
             return (
               <div key={term.id} className="flex items-start gap-3 rounded-xl border bg-card p-4">
                 <div className="min-w-0 flex-1 sm:flex sm:items-start sm:gap-4">
-                  <p className="min-w-0 font-bold sm:w-2/5 sm:shrink-0">{term.term}</p>
+                  <p className="min-w-0 font-bold sm:w-2/5 sm:shrink-0">
+                    <GenderTerm text={term.term} lang={set.termLang} />
+                  </p>
                   <p className="mt-1 min-w-0 flex-1 text-muted-foreground sm:mt-0">{term.definition}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

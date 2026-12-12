@@ -4,6 +4,7 @@ import * as React from "react"
 import { Star, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { speak } from "@/lib/speech"
+import { GenderTerm } from "@/components/gender-term"
 import { cn } from "@/lib/utils"
 
 export function Flashcard({
@@ -133,7 +134,7 @@ function Face({
           long ? "text-lg sm:text-xl" : "text-2xl sm:text-4xl",
         )}
       >
-        {text || "—"}
+        {text ? <GenderTerm text={text} lang={lang} /> : "—"}
       </p>
     </div>
   )

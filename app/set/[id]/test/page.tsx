@@ -9,6 +9,7 @@ import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
 import { gradeAnswer, pickRandom, shuffle } from "@/lib/text"
 import { StudyShell } from "@/components/study-shell"
+import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
@@ -47,6 +48,8 @@ export default function TestPage() {
   // The same setting as everywhere else, read the other way round: answering
   // with the term means the question is the translation.
   const answerWithTerm = !state.settings.frontIsTerm
+  const promptLang = answerWithTerm ? set?.defLang : set?.termLang
+  const answerLang = answerWithTerm ? set?.termLang : set?.defLang
   const [starredOnly, setStarredOnly] = React.useState(false)
 
   const [questions, setQuestions] = React.useState<Question[]>([])
@@ -291,7 +294,9 @@ export default function TestPage() {
                       const ok = graded[key]
                       return (
                         <div key={term.id} className="grid gap-2 sm:grid-cols-2 sm:items-center">
-                          <p className="font-semibold">{answerWithTerm ? term.definition : term.term}</p>
+                          <p className="font-semibold">
+                            <GenderTerm text={answerWithTerm ? term.definition : term.term} lang={promptLang} />
+                          </p>
                           <div>
                             <Select
                               value={answers[key] ?? ""}
@@ -310,12 +315,16 @@ export default function TestPage() {
                               <SelectContent>
                                 {question.options.map((option) => (
                                   <SelectItem key={option} value={option}>
-                                    {option}
+                                    <GenderTerm text={option} lang={answerLang} />
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
-                            {isResult && ok === false && <p className="mt-1 text-xs font-bold text-chart-2">Верно: {expected}</p>}
+                            {isResult && ok === false && (
+                              <p className="mt-1 text-xs font-bold text-chart-2">
+                                Верно: <GenderTerm text={expected} lang={answerLang} />
+                              </p>
+                            )}
                           </div>
                         </div>
                       )
@@ -334,10 +343,12 @@ export default function TestPage() {
                   <p className="mt-3 text-lg font-bold leading-snug">
                     {question.type === "trueFalse" ? (
                       <>
-                        {question.prompt} <span className="text-muted-foreground">—</span> {question.shown}?
+                        <GenderTerm text={question.prompt} lang={promptLang} />{" "}
+                        <span className="text-muted-foreground">—</span>{" "}
+                        <GenderTerm text={question.shown} lang={answerLang} />?
                       </>
                     ) : (
-                      question.prompt
+                      <GenderTerm text={question.prompt} lang={promptLang} />
                     )}
                   </p>
 
@@ -357,7 +368,9 @@ export default function TestPage() {
                           )}
                         />
                         {isResult && !graded[question.id] && (
-                          <p className="mt-2 text-sm font-bold text-chart-2">Верно: {question.answer}</p>
+                          <p className="mt-2 text-sm font-bold text-chart-2">
+                            Верно: <GenderTerm text={question.answer} lang={answerLang} />
+                          </p>
                         )}
                       </>
                     )}
@@ -381,7 +394,7 @@ export default function TestPage() {
                                 isResult && picked && !correct && "border-destructive bg-destructive/10",
                               )}
                             >
-                              {option}
+                              <GenderTerm text={option} lang={answerLang} />
                             </button>
                           )
                         })}

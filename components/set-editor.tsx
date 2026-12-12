@@ -9,6 +9,7 @@ import { useStore } from "@/lib/store"
 import { makeId } from "@/lib/seed"
 import { parseBulkImport } from "@/lib/text"
 import { LANGUAGES } from "@/lib/speech"
+import { GenderTerm } from "@/components/gender-term"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -122,6 +123,7 @@ export function SetEditor({ existing }: { existing?: StudySet }) {
           <ImportDialog
             open={importOpen}
             onOpenChange={setImportOpen}
+            termLang={termLang}
             onImport={(pairs) => {
               setRows((prev) => {
                 const kept = prev.filter((row) => row.term.trim() || row.definition.trim())
@@ -314,10 +316,12 @@ function ImportDialog({
   open,
   onOpenChange,
   onImport,
+  termLang,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onImport: (pairs: { term: string; definition: string }[]) => void
+  termLang: string
 }) {
   const [raw, setRaw] = React.useState("")
   const [colSep, setColSep] = React.useState<"tab" | "comma" | "dash" | "custom">("dash")
@@ -386,7 +390,7 @@ function ImportDialog({
               </p>
               {preview.slice(0, 3).map((pair, index) => (
                 <p key={index} className="mt-1 truncate text-xs text-muted-foreground">
-                  {pair.term} → {pair.definition || "—"}
+                  <GenderTerm text={pair.term} lang={termLang} /> → {pair.definition || "—"}
                 </p>
               ))}
             </div>

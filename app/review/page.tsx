@@ -20,6 +20,7 @@ import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
 import { ChoiceGrid, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
 import { VerbQuestion } from "@/components/verb-question"
+import { GenderTerm } from "@/components/gender-term"
 import { Confetti } from "@/components/confetti"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -253,7 +254,9 @@ export default function ReviewPage() {
                 <Volume2 className="size-4" />
               </Button>
             </div>
-            <p className="mt-5 text-2xl font-bold leading-snug text-balance sm:text-3xl">{currentCard!.term.term}</p>
+            <p className="mt-5 text-2xl font-bold leading-snug text-balance sm:text-3xl">
+              <GenderTerm text={currentCard!.term.term} lang={currentCard!.set.termLang} />
+            </p>
           </div>
 
           <div className="mt-6">
@@ -291,12 +294,14 @@ export default function ReviewPage() {
                   score(correct)
                   if (correct) window.setTimeout(next, 550)
                 }}
+                lang={currentCard!.set.defLang}
               />
             )}
             {(currentCard!.box >= 2 || verdict === "wrong") && (
               <VerdictBanner
                 verdict={verdict}
                 correctAnswer={currentCard!.term.definition}
+                lang={currentCard!.set.defLang}
                 onNext={() => {
                   if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
                   next()

@@ -9,6 +9,7 @@ import { useSet, useStore } from "@/lib/store"
 import { answerHint, gradeAnswer, shuffle } from "@/lib/text"
 import { speak, stopSpeaking } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
@@ -156,7 +157,11 @@ export default function SpellPage() {
             Прослушать снова
           </Button>
           <p className="mt-4 text-sm text-muted-foreground">Подсказка: {current.definition}</p>
-          {!supported && <p className="mt-2 text-lg font-bold">{current.term}</p>}
+          {!supported && (
+            <p className="mt-2 text-lg font-bold">
+              <GenderTerm text={current.term} lang={set.termLang} />
+            </p>
+          )}
         </div>
 
         <div className="mt-6">
@@ -175,7 +180,7 @@ export default function SpellPage() {
               setMissed((prev) => [...prev, current])
             }}
           />
-          <VerdictBanner verdict={verdict} correctAnswer={current.term} onNext={next} />
+          <VerdictBanner verdict={verdict} correctAnswer={current.term} onNext={next} lang={set.termLang} />
         </div>
 
         <div className="mt-6 flex justify-center gap-6 text-sm font-bold text-muted-foreground">

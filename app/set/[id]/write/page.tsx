@@ -9,6 +9,7 @@ import { useSet, useStore } from "@/lib/store"
 import { answerHint, gradeAnswer, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
@@ -125,7 +126,9 @@ export default function WritePage() {
               <p className="text-sm font-bold">Над этим стоит поработать:</p>
               {missed.map((term) => (
                 <div key={term.id} className="rounded-lg border bg-card px-4 py-3 text-sm">
-                  <span className="font-bold">{term.term}</span>
+                  <span className="font-bold">
+                    <GenderTerm text={term.term} lang={set.termLang} />
+                  </span>
                   <span className="text-muted-foreground"> — {term.definition}</span>
                 </div>
               ))}
@@ -141,6 +144,7 @@ export default function WritePage() {
   const prompt = askTermFirst ? current.term : current.definition
   const expected = askTermFirst ? current.definition : current.term
   const promptLang = askTermFirst ? set.termLang : set.defLang
+  const answerLang = askTermFirst ? set.defLang : set.termLang
 
   return (
     <StudyShell
@@ -220,7 +224,7 @@ export default function WritePage() {
             </div>
           </div>
           <p data-prompt className="mt-5 min-h-[4rem] text-2xl font-bold leading-snug text-balance sm:text-3xl">
-            {prompt}
+            <GenderTerm text={prompt} lang={promptLang} />
           </p>
         </div>
 
@@ -239,7 +243,7 @@ export default function WritePage() {
               setMissed((prev) => [...prev, current])
             }}
           />
-          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={next} />
+          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={next} lang={answerLang} />
         </div>
 
         <div className="mt-6 flex justify-center gap-6 text-sm font-bold text-muted-foreground">

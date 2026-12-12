@@ -7,6 +7,7 @@ import { Search } from "lucide-react"
 import { useStore } from "@/lib/store"
 import { plural, stripAccents } from "@/lib/text"
 import { SetCard } from "@/components/set-card"
+import { GenderTerm } from "@/components/gender-term"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -32,11 +33,17 @@ function SearchResults() {
 
   const termHits = React.useMemo(() => {
     if (!trimmed) return []
-    const results: { setId: string; setTitle: string; term: string; definition: string }[] = []
+    const results: { setId: string; setTitle: string; term: string; definition: string; termLang: string }[] = []
     for (const set of state.sets) {
       for (const term of set.terms) {
         if (matches(term.term, trimmed) || matches(term.definition, trimmed)) {
-          results.push({ setId: set.id, setTitle: set.title, term: term.term, definition: term.definition })
+          results.push({
+            setId: set.id,
+            setTitle: set.title,
+            term: term.term,
+            definition: term.definition,
+            termLang: set.termLang,
+          })
         }
       }
     }
@@ -90,7 +97,9 @@ function SearchResults() {
                     className="block rounded-xl border bg-card p-4 transition-colors hover:border-primary/60"
                   >
                     <div className="sm:flex sm:gap-4">
-                      <p className="font-bold sm:w-2/5">{hit.term}</p>
+                      <p className="font-bold sm:w-2/5">
+                        <GenderTerm text={hit.term} lang={hit.termLang} />
+                      </p>
                       <p className="mt-1 flex-1 text-muted-foreground sm:mt-0">{hit.definition}</p>
                     </div>
                     <p className="mt-2 text-xs font-semibold text-primary">{hit.setTitle}</p>

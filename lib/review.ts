@@ -1,4 +1,5 @@
 import type { AppState, StudySet, Term } from "./types"
+import { splitArticle, type Article } from "./gender"
 import { cardOf, emptyProgress } from "./srs"
 import { VERBS } from "./verbs/data"
 import { personsFor } from "./verbs/conjugate"
@@ -145,9 +146,7 @@ export function formatDueIn(timestamp: number, now = Date.now()) {
 
 /* ---------- German article drill ---------- */
 
-export type ArticleCard = { setId: string; term: Term; article: "der" | "die" | "das"; noun: string }
-
-const ARTICLE_RULE = /^(der|die|das)\s+(.+)$/i
+export type ArticleCard = { setId: string; term: Term; article: Article; noun: string }
 
 /** Every noun in the library that carries a definite article. */
 export function collectArticleCards(state: AppState): ArticleCard[] {
@@ -155,10 +154,10 @@ export function collectArticleCards(state: AppState): ArticleCard[] {
   const seen = new Set<string>()
   for (const set of state.sets) {
     for (const term of set.terms) {
-      const match = ARTICLE_RULE.exec(term.term.trim())
-      if (!match) continue
-      const article = match[1].toLowerCase() as "der" | "die" | "das"
-      const noun = match[2].trim()
+      const parsed = splitArticle(term.term)
+      if (!parsed) continue
+      const { article } = parsed
+      const noun = parsed.rest.trim()
       const key = `${article}|${noun.toLowerCase()}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -166,11 +165,4 @@ export function collectArticleCards(state: AppState): ArticleCard[] {
     }
   }
   return out
-}
-
-/** Follows the theme: each token has a light and a dark value. */
-export const ARTICLE_COLORS: Record<"der" | "die" | "das", string> = {
-  der: "var(--chart-4)",
-  die: "var(--destructive)",
-  das: "var(--chart-2)",
 }

@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { GenderLegend } from "@/components/gender-term"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 
@@ -111,6 +112,10 @@ export default function CatalogPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             {DEUTSCH_COURSE.length} модулей · {totalPairs(DEUTSCH_COURSE)} карточек · лексика, грамматика и речевые обороты
           </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Каждое существительное идёт с артиклем, а артикль во всём приложении окрашен по роду:
+          </p>
+          <GenderLegend className="mt-1.5" />
         </div>
       </div>
 

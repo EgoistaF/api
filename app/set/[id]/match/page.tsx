@@ -7,6 +7,7 @@ import { Play, RotateCcw, Timer, Trophy } from "lucide-react"
 import { useSet, useStore } from "@/lib/store"
 import { formatTime, shuffle } from "@/lib/text"
 import { StudyShell } from "@/components/study-shell"
+import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
@@ -215,7 +216,9 @@ export default function MatchPage() {
                   isMatched && "pointer-events-none scale-95 opacity-0",
                 )}
               >
-                <span className="line-clamp-4 break-words">{tile.text}</span>
+                <span className="line-clamp-4 break-words">
+                  <GenderTerm text={tile.text} lang={tile.side === "term" ? set.termLang : set.defLang} />
+                </span>
               </button>
             )
           })}

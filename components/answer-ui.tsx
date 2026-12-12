@@ -4,6 +4,7 @@ import * as React from "react"
 import { Check, CornerDownLeft, Lightbulb, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { GenderTerm } from "@/components/gender-term"
 import { cn } from "@/lib/utils"
 
 export type Verdict = "idle" | "correct" | "typo" | "wrong"
@@ -16,12 +17,15 @@ export function ChoiceGrid({
   selectedId,
   disabled,
   onSelect,
+  lang,
 }: {
   options: Choice[]
   answerId: string
   selectedId: string | null
   disabled: boolean
   onSelect: (id: string) => void
+  /** Language of the options, so German articles carry their gender colour. */
+  lang?: string | null
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -46,7 +50,9 @@ export function ChoiceGrid({
             <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-xs font-bold text-secondary-foreground">
               {position + 1}
             </span>
-            <span className="min-w-0 flex-1 break-words">{option.label}</span>
+            <span className="min-w-0 flex-1 break-words">
+              <GenderTerm text={option.label} lang={lang} />
+            </span>
             {reveal && isAnswer && <Check className="size-5 shrink-0 text-chart-2" />}
             {reveal && isPicked && !isAnswer && <X className="size-5 shrink-0 text-destructive" />}
           </button>
@@ -128,7 +134,18 @@ export function WrittenInput({
   )
 }
 
-export function VerdictBanner({ verdict, correctAnswer, onNext }: { verdict: Verdict; correctAnswer: string; onNext: () => void }) {
+export function VerdictBanner({
+  verdict,
+  correctAnswer,
+  onNext,
+  lang,
+}: {
+  verdict: Verdict
+  correctAnswer: string
+  onNext: () => void
+  /** Language of the answer, so German articles carry their gender colour. */
+  lang?: string | null
+}) {
   if (verdict === "idle") return null
   return (
     <div
@@ -143,7 +160,11 @@ export function VerdictBanner({ verdict, correctAnswer, onNext }: { verdict: Ver
         <p className="font-extrabold">
           {verdict === "correct" ? "Верно!" : verdict === "typo" ? "Почти — опечатка" : "Правильный ответ:"}
         </p>
-        {verdict !== "correct" && <p className="mt-0.5 break-words font-semibold">{correctAnswer}</p>}
+        {verdict !== "correct" && (
+          <p className="mt-0.5 break-words font-semibold">
+            <GenderTerm text={correctAnswer} lang={lang} />
+          </p>
+        )}
       </div>
       <Button onClick={onNext} className="rounded-full font-bold">
         Дальше
