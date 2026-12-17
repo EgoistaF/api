@@ -5,7 +5,7 @@ import * as React from "react"
 import { ArrowRight, BookOpen, CalendarCheck, Flame, Folder, Gamepad2, GraduationCap, Keyboard, Languages, Layers, Plus, Sparkles, Timer, Zap } from "lucide-react"
 import { VERBS } from "@/lib/verbs/data"
 import { useStore } from "@/lib/store"
-import { masteryFor, streakFromDays } from "@/lib/srs"
+import { directionsFor, masteryFor, streakFromDays } from "@/lib/srs"
 import { collectDue, collectDueVerbs, formatDueIn, nextDueAt } from "@/lib/review"
 import { plural } from "@/lib/text"
 import { SetCard } from "@/components/set-card"
@@ -39,7 +39,9 @@ export default function HomePage() {
   const upcoming = React.useMemo(() => (ready ? nextDueAt(state) : null), [state, ready])
 
   const continueSet = recentSets[0]
-  const continueMastery = continueSet ? masteryFor(continueSet, getProgress(continueSet.id)) : null
+  const continueMastery = continueSet
+    ? masteryFor(continueSet, getProgress(continueSet.id), directionsFor(state.settings.reviewBothWays))
+    : null
 
   if (!ready) {
     return (

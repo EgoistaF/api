@@ -75,6 +75,11 @@ export type Settings = {
   accentInsensitive: boolean
   /** Grade der/die/das together with the noun, so a wrong article is a wrong answer. */
   requireArticle: boolean
+  /**
+   * Keep both directions of a word on the review schedule: recognising it and
+   * producing it. Off, only recognition is scheduled, as it used to be.
+   */
+  reviewBothWays: boolean
   autoplayDelay: number
   /** The first-visit walk-through has been shown (or skipped). */
   tourSeen: boolean
@@ -115,6 +120,7 @@ export const DEFAULT_SETTINGS: Settings = {
   learnMode: "mixed",
   accentInsensitive: true,
   requireArticle: true,
+  reviewBothWays: true,
   autoplayDelay: 4,
   tourSeen: false,
 }

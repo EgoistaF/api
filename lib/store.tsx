@@ -5,7 +5,19 @@ import type { AppState, CardProgress, Folder, Settings, SetProgress, StudySet, T
 import { DEFAULT_SETTINGS } from "./types"
 import { createSeedState, emptyState, makeId } from "./seed"
 import { mergeStates } from "./merge"
-import { applyAnswer, applyReview, cardOf, dayKey, emptyCard, emptyProgress, migrateCard, type ReviewGrade } from "./srs"
+import {
+  applyAnswer,
+  applyReview,
+  cardOf,
+  dayKey,
+  emptyCard,
+  emptyProgress,
+  migrateCard,
+  migrateProgressKeys,
+  progressKey,
+  type Direction,
+  type ReviewGrade,
+} from "./srs"
 
 const STORAGE_KEY = "quizmaster.state.v1"
 
@@ -48,15 +60,16 @@ type Ctx = {
   moveSetToFolder: (setId: string, folderId: string | null) => void
   /* progress */
   getProgress: (setId: string) => SetProgress
-  recordAnswer: (setId: string, termId: string, correct: boolean) => void
+  /** An answer from a study mode. The direction is the one the mode asked in. */
+  recordAnswer: (setId: string, termId: string, correct: boolean, direction?: Direction) => void
   /** An answer in review, with how hard it was: that is what sets the interval. */
-  recordReview: (setId: string, termId: string, grade: ReviewGrade) => void
+  recordReview: (setId: string, termId: string, direction: Direction, grade: ReviewGrade) => void
   /**
    * Re-grades the answer that was just recorded, from the card as it stood
    * before it: the answer counts the moment it is given, and saying it was
    * hard or easy afterwards only moves the schedule, never counts twice.
    */
-  regradeReview: (setId: string, termId: string, before: CardProgress, grade: ReviewGrade) => void
+  regradeReview: (setId: string, termId: string, direction: Direction, before: CardProgress, grade: ReviewGrade) => void
   resetProgress: (setId: string) => void
   /** Conjugation practice, keyed by "infinitive|tense". */
   recordVerbAnswer: (key: string, correct: boolean) => void
@@ -88,7 +101,7 @@ function migrateCards(cards: Record<string, CardProgress> | undefined) {
 function migrateProgress(progress: Record<string, SetProgress> | undefined) {
   const out: Record<string, SetProgress> = {}
   for (const [id, entry] of Object.entries(progress ?? {})) {
-    if (entry) out[id] = { ...entry, cards: migrateCards(entry.cards) }
+    if (entry) out[id] = { ...entry, cards: migrateCards(migrateProgressKeys(entry.cards)) }
   }
   return out
 }
@@ -293,12 +306,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const value = React.useMemo<Ctx>(() => {
     /** One answered card, however it was graded: the progress and the day both move. */
-    const record = (setId: string, termId: string, advance: (card: CardProgress) => CardProgress) => {
+    const record = (
+      setId: string,
+      termId: string,
+      direction: Direction,
+      advance: (card: CardProgress) => CardProgress,
+    ) => {
       setState((prev) => {
         const draft: AppState = { ...prev, progress: { ...prev.progress }, stats: { ...prev.stats } }
         const progress = { ...(draft.progress[setId] ?? emptyProgress()) }
         progress.cards = { ...progress.cards }
-        progress.cards[termId] = advance(cardOf(progress, termId))
+        progress.cards[progressKey(termId, direction)] = advance(cardOf(progress, termId, direction))
         progress.lastStudied = Date.now()
         draft.progress[setId] = progress
         draft.stats.cardsStudied += 1
@@ -486,16 +504,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, sets: prev.sets.map((set) => (set.id === setId ? { ...set, folderId } : set)) }))
       },
       getProgress: (setId) => state.progress[setId] ?? emptyProgress(),
-      recordAnswer: (setId, termId, correct) => {
-        record(setId, termId, (card) => applyAnswer(card, correct))
+      recordAnswer: (setId, termId, correct, direction = "recognise") => {
+        record(setId, termId, direction, (card) => applyAnswer(card, correct))
       },
-      recordReview: (setId, termId, grade) => {
-        record(setId, termId, (card) => applyReview(card, grade))
+      recordReview: (setId, termId, direction, grade) => {
+        record(setId, termId, direction, (card) => applyReview(card, grade))
       },
-      regradeReview: (setId, termId, before, grade) => {
+      regradeReview: (setId, termId, direction, before, grade) => {
         setState((prev) => {
           const progress = { ...(prev.progress[setId] ?? emptyProgress()) }
-          progress.cards = { ...progress.cards, [termId]: applyReview(before, grade) }
+          progress.cards = { ...progress.cards, [progressKey(termId, direction)]: applyReview(before, grade) }
           return { ...prev, progress: { ...prev.progress, [setId]: progress } }
         })
       },

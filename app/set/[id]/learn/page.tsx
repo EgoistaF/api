@@ -6,7 +6,7 @@ import { useParams } from "next/navigation"
 import { ArrowRight, Settings2, Sparkles, Star, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
-import { buildLearnRound, cardOf, masteryFor, MAX_BOX } from "@/lib/srs"
+import { buildLearnRound, cardOf, masteryFor, MAX_BOX, type Direction } from "@/lib/srs"
 import { answerHint, gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
@@ -33,6 +33,8 @@ export default function LearnPage() {
   // Which way round the cards are asked is one setting for the whole app, so
   // that turning it over here keeps it turned over everywhere else.
   const askTermFirst = state.settings.frontIsTerm
+  /* Asking for the meaning is recognition; asking for the word is production. */
+  const direction: Direction = askTermFirst ? "recognise" : "produce"
   const [queue, setQueue] = React.useState<Question[]>([])
   const [roundIndex, setRoundIndex] = React.useState(0)
   const [roundNumber, setRoundNumber] = React.useState(1)
@@ -49,20 +51,20 @@ export default function LearnPage() {
 
   const buildQuestion = React.useCallback(
     (term: Term): Question => {
-      const card = cardOf(set ? getProgress(set.id) : undefined, term.id)
+      const card = cardOf(set ? getProgress(set.id) : undefined, term.id, direction)
       const mode = state.settings.learnMode
       if (mode === "choice") return { term, kind: "choice" }
       if (mode === "written") return { term, kind: "written" }
       return { term, kind: card.box >= 2 ? "written" : "choice" }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [set?.id, state.settings.learnMode, state.progress],
+    [set?.id, state.settings.learnMode, state.progress, direction],
   )
 
   const startRound = React.useCallback(() => {
     if (!set || !pool.length) return
     const progress = getProgress(set.id)
-    const round = buildLearnRound(pool, progress, 7)
+    const round = buildLearnRound(pool, progress, 7, direction)
     setQueue(round.map(buildQuestion))
     setRoundIndex(0)
     setRoundStats({ correct: 0, wrong: 0 })
@@ -94,7 +96,7 @@ export default function LearnPage() {
 
   function advance(correct: boolean) {
     if (!set || !question) return
-    recordAnswer(set.id, question.term.id, correct)
+    recordAnswer(set.id, question.term.id, correct, direction)
     setRoundStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) {
       // Quizlet re-asks a missed card later in the same round
@@ -163,8 +165,9 @@ export default function LearnPage() {
   }
 
   const progress = getProgress(set.id)
-  const mastery = masteryFor({ ...set, terms: pool }, progress)
-  const allMastered = pool.every((term) => cardOf(progress, term.id).box >= MAX_BOX)
+  /* Learn asks one way round at a time, so it only measures that way round. */
+  const mastery = masteryFor({ ...set, terms: pool }, progress, [direction])
+  const allMastered = pool.every((term) => cardOf(progress, term.id, direction).box >= MAX_BOX)
 
   if (phase === "roundEnd" || phase === "done") {
     return (
@@ -237,7 +240,7 @@ export default function LearnPage() {
   const expected = askTermFirst ? question.term.definition : question.term.term
   const promptLang = askTermFirst ? set.termLang : set.defLang
   const answerLang = askTermFirst ? set.defLang : set.termLang
-  const card = cardOf(progress, question.term.id)
+  const card = cardOf(progress, question.term.id, direction)
 
   return (
     <StudyShell

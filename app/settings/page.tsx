@@ -115,6 +115,12 @@ export default function SettingsPage() {
             onCheckedChange={(checked) => updateSettings({ requireArticle: checked })}
           />
         </Row>
+        <Row label="Повторять в обе стороны" hint="Узнавание и воспроизведение — две карточки со своим расписанием">
+          <Switch
+            checked={state.settings.reviewBothWays}
+            onCheckedChange={(checked) => updateSettings({ reviewBothWays: checked })}
+          />
+        </Row>
         <Row label="Тип вопросов в «Заучивании»" hint="Смешанный режим подбирает тип под ваш уровень" wide>
           <Select value={state.settings.learnMode} onValueChange={(value) => updateSettings({ learnMode: value as "mixed" | "choice" | "written" })}>
             <SelectTrigger className="w-full sm:w-[13rem]">

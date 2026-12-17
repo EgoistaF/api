@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { Flame, GraduationCap, Languages, Layers, Target, Trophy } from "lucide-react"
 import { useStore } from "@/lib/store"
-import { cardOf, dayKey, masteryFor, streakFromDays } from "@/lib/srs"
+import { dayKey, directionsFor, masteryFor, streakFromDays, weakestCard } from "@/lib/srs"
 import { verbMastery } from "@/lib/review"
 import { formatTime, plural } from "@/lib/text"
 import { Button } from "@/components/ui/button"
@@ -17,10 +17,11 @@ export default function StatsPage() {
   if (!ready) return <Skeleton className="mx-auto mt-10 h-64 max-w-5xl rounded-xl" />
 
   const streak = streakFromDays(state.stats.studyDays)
+  const directions = directionsFor(state.settings.reviewBothWays)
   const totalTerms = state.sets.reduce((sum, set) => sum + set.terms.length, 0)
   const masteredTerms = state.sets.reduce((sum, set) => {
     const progress = getProgress(set.id)
-    return sum + set.terms.filter((term) => cardOf(progress, term.id).status === "mastered").length
+    return sum + set.terms.filter((term) => weakestCard(progress, term.id, directions).status === "mastered").length
   }, 0)
   const overall = totalTerms ? Math.round((masteredTerms / totalTerms) * 100) : 0
 
@@ -34,7 +35,7 @@ export default function StatsPage() {
   const verbs = verbMastery(state)
 
   const ranked = state.sets
-    .map((set) => ({ set, mastery: masteryFor(set, getProgress(set.id)), progress: getProgress(set.id) }))
+    .map((set) => ({ set, mastery: masteryFor(set, getProgress(set.id), directions), progress: getProgress(set.id) }))
     .sort((a, b) => b.mastery.percent - a.mastery.percent)
 
   const weakest = ranked

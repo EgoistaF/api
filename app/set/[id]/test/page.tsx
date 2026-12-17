@@ -154,7 +154,7 @@ export default function TestPage() {
           const ok = given === expected
           results[`${question.id}:${term.id}`] = ok
           if (ok) score += 1
-          recordAnswer(set!.id, term.id, ok)
+          recordAnswer(set!.id, term.id, ok, answerWithTerm ? "produce" : "recognise")
         })
         continue
       }
@@ -171,7 +171,7 @@ export default function TestPage() {
       }
       results[question.id] = ok
       if (ok) score += 1
-      recordAnswer(set!.id, question.term.id, ok)
+      recordAnswer(set!.id, question.term.id, ok, answerWithTerm ? "produce" : "recognise")
     }
 
     setGraded(results)

@@ -63,7 +63,7 @@ export default function FlashcardsPage() {
 
   function mark(isKnown: boolean) {
     if (!current || !set) return
-    recordAnswer(set.id, current.id, isKnown)
+    recordAnswer(set.id, current.id, isKnown, state.settings.frontIsTerm ? "recognise" : "produce")
     if (isKnown) {
       setKnown((prev) => new Set(prev).add(current.id))
       setUnknown((prev) => {

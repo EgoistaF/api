@@ -15,7 +15,7 @@ import {
   type DueCard,
   type DueVerb,
 } from "@/lib/review"
-import { cardOf, intervalFor, streakFromDays, type ReviewGrade } from "@/lib/srs"
+import { cardOf, DIRECTION_LABELS, intervalFor, streakFromDays, type ReviewGrade } from "@/lib/srs"
 import { gradeAnswer, isPassingGrade, pickRandom, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
@@ -27,6 +27,8 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const SESSION_CAP = 40
+/** New cards are offered a handful at a time, however many are waiting. */
+const NEW_CARD_CAP = 20
 
 type Item = { kind: "card"; card: DueCard } | { kind: "verb"; slot: DueVerb; person: Person }
 
@@ -56,10 +58,30 @@ export default function ReviewPage() {
    * offering what the answer itself would buy, and a re-grade starts here too.
    */
   const baseCard = React.useMemo(
-    () => (currentCard ? cardOf(state.progress[currentCard.set.id], currentCard.term.id) : null),
+    () => (currentCard ? cardOf(state.progress[currentCard.set.id], currentCard.term.id, currentCard.direction) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentCard?.set.id, currentCard?.term.id],
+    [currentCard?.set.id, currentCard?.term.id, currentCard?.direction],
   )
+
+  /**
+   * Which way round this question goes. Recognition shows the German and asks
+   * what it means; production shows the meaning and asks for the German, which
+   * is the half that speaking needs and that review never used to schedule.
+   */
+  const asked = React.useMemo(() => {
+    if (!currentCard) return null
+    const produce = currentCard.direction === "produce"
+    return {
+      produce,
+      prompt: produce ? currentCard.term.definition : currentCard.term.term,
+      answer: produce ? currentCard.term.term : currentCard.term.definition,
+      promptLang: produce ? currentCard.set.defLang : currentCard.set.termLang,
+      answerLang: produce ? currentCard.set.termLang : currentCard.set.defLang,
+      title: produce ? "Вспомните слово" : "Выберите перевод",
+      typedTitle: produce ? "Напишите слово" : "Введите перевод",
+      placeholder: produce ? "Напишите слово" : "Введите ответ",
+    }
+  }, [currentCard])
 
   /* How hard it was decides the next interval, so the buttons say what each buys. */
   const grades: GradeOption[] = React.useMemo(() => {
@@ -74,13 +96,15 @@ export default function ReviewPage() {
 
   const options = React.useMemo(() => {
     if (!currentCard || currentCard.box >= 2) return []
+    const label = (item: { term: string; definition: string }) =>
+      currentCard.direction === "produce" ? item.term : item.definition
     const distractors = pickRandom(currentCard.set.terms, 3, (item) => item.id === currentCard.term.id)
     return shuffle([
-      { id: currentCard.term.id, label: currentCard.term.definition },
-      ...distractors.map((item) => ({ id: item.id, label: item.definition })),
+      { id: currentCard.term.id, label: label(currentCard.term) },
+      ...distractors.map((item) => ({ id: item.id, label: label(item) })),
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCard?.term.id])
+  }, [currentCard?.term.id, currentCard?.direction])
 
   if (!ready) return <Skeleton className="mx-auto mt-10 h-80 max-w-2xl rounded-xl" />
 
@@ -178,9 +202,9 @@ export default function ReviewPage() {
               variant="outline"
               className="rounded-md px-6 font-bold"
               disabled={!fresh.length}
-              onClick={() => start(asItems(fresh.slice(0, 20)))}
+              onClick={() => start(asItems(fresh.slice(0, NEW_CARD_CAP)))}
             >
-              Выучить 20 новых
+              {`Выучить ${Math.min(fresh.length, NEW_CARD_CAP)} ${plural(Math.min(fresh.length, NEW_CARD_CAP), "новую", "новые", "новых")}`}
             </Button>
           </div>
 
@@ -265,21 +289,22 @@ export default function ReviewPage() {
           <div className="rounded-xl border-2 bg-card p-6 sm:p-8">
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                {currentCard!.box >= 2 ? "Введите перевод" : "Выберите перевод"}
+                {currentCard!.box >= 2 ? asked!.typedTitle : asked!.title}
                 <span className="ml-2 text-primary">уровень {currentCard!.box}/5</span>
+                <span className="ml-2">{DIRECTION_LABELS[currentCard!.direction]}</span>
               </p>
               <Button
                 variant="ghost"
                 size="icon"
                 className="size-8"
-                onClick={() => speak(currentCard!.term.term, currentCard!.set.termLang)}
+                onClick={() => speak(asked!.prompt, asked!.promptLang)}
                 aria-label="Озвучить"
               >
                 <Volume2 className="size-4" />
               </Button>
             </div>
             <p className="mt-5 text-2xl font-bold leading-snug text-balance sm:text-3xl">
-              <GenderTerm text={currentCard!.term.term} lang={currentCard!.set.termLang} />
+              <GenderTerm text={asked!.prompt} lang={asked!.promptLang} />
             </p>
           </div>
 
@@ -288,23 +313,24 @@ export default function ReviewPage() {
               <WrittenInput
                 value={input}
                 verdict={verdict}
+                placeholder={asked!.placeholder}
                 onChange={setInput}
                 onSubmit={() => {
                   if (verdict !== "idle") return
                   const result = gradeAnswer(
                     input,
-                    currentCard!.term.definition,
+                    asked!.answer,
                     state.settings.accentInsensitive,
                     state.settings.requireArticle,
                   )
                   setVerdict(result)
                   const correct = isPassingGrade(result)
                   score(correct)
-                  recordReview(currentCard!.set.id, currentCard!.term.id, correct ? "good" : "again")
+                  recordReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, correct ? "good" : "again")
                 }}
                 onSkip={() => {
                   setVerdict("wrong")
-                  recordReview(currentCard!.set.id, currentCard!.term.id, "again")
+                  recordReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, "again")
                   score(false)
                 }}
               />
@@ -320,19 +346,20 @@ export default function ReviewPage() {
                   const correct = id === currentCard!.term.id
                   setVerdict(correct ? "correct" : "wrong")
                   score(correct)
-                  recordReview(currentCard!.set.id, currentCard!.term.id, correct ? "good" : "again")
+                  recordReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, correct ? "good" : "again")
                 }}
-                lang={currentCard!.set.defLang}
+                lang={asked!.answerLang}
               />
             )}
             <VerdictBanner
               verdict={verdict}
-              correctAnswer={currentCard!.term.definition}
-              lang={currentCard!.set.defLang}
+              correctAnswer={asked!.answer}
+              lang={asked!.answerLang}
               grades={grades}
               onGrade={(grade) => {
                 /* "Нормально" is what the answer was already recorded as. */
-                if (grade !== "good" && baseCard) regradeReview(currentCard!.set.id, currentCard!.term.id, baseCard, grade)
+                if (grade !== "good" && baseCard)
+                  regradeReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, baseCard, grade)
                 if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
                 next()
               }}

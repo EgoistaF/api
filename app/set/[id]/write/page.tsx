@@ -76,7 +76,7 @@ export default function WritePage() {
     const result = gradeAnswer(input, expected, state.settings.accentInsensitive, state.settings.requireArticle)
     const correct = isPassingGrade(result)
     setVerdict(result)
-    recordAnswer(set.id, current.id, correct)
+    recordAnswer(set.id, current.id, correct, askTermFirst ? "recognise" : "produce")
     setStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) setMissed((prev) => [...prev, current])
   }
@@ -238,7 +238,7 @@ export default function WritePage() {
             onSkip={() => {
               if (!current || !set) return
               setVerdict("wrong")
-              recordAnswer(set.id, current.id, false)
+              recordAnswer(set.id, current.id, false, askTermFirst ? "recognise" : "produce")
               setStats((prev) => ({ ...prev, wrong: prev.wrong + 1 }))
               setMissed((prev) => [...prev, current])
             }}

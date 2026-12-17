@@ -2,6 +2,35 @@ import type { CardProgress, CardStatus, SetProgress, StudySet, Term } from "./ty
 
 export const MAX_BOX = 5
 
+/* ---------- the two directions of a card ---------- */
+
+/**
+ * A word is two things to learn, not one.
+ *
+ * "recognise" is seeing the German and knowing what it means — enough to read.
+ * "produce" is being given the meaning and coming up with the German — what
+ * speaking actually needs, and the harder of the two. Anki keeps them as two
+ * cards with their own schedules, and so does this.
+ */
+export type Direction = "recognise" | "produce"
+
+export const DIRECTIONS: Direction[] = ["recognise", "produce"]
+
+export const DIRECTION_LABELS: Record<Direction, string> = {
+  recognise: "узнавание",
+  produce: "воспроизведение",
+}
+
+/** Where one direction of one card is kept in SetProgress.cards. */
+export function progressKey(termId: string, direction: Direction) {
+  return `${termId}|${direction}`
+}
+
+/** The directions that are on the schedule, newest setting first. */
+export function directionsFor(both: boolean): Direction[] {
+  return both ? DIRECTIONS : ["recognise"]
+}
+
 /* ---------- SM-2 ---------- */
 
 /** How hard the card was, once it has been answered. */
@@ -84,6 +113,21 @@ export function migrateCard(card: CardProgress): CardProgress {
   }
 }
 
+/**
+ * Progress saved when a card meant one direction and the key was the term id
+ * alone. Everything learnt then was recognition — the only thing review ever
+ * asked — so that is where it goes.
+ */
+export function migrateProgressKeys(cards: Record<string, CardProgress>) {
+  const out: Record<string, CardProgress> = {}
+  for (const [key, card] of Object.entries(cards ?? {})) {
+    if (!card) continue
+    const known = key.endsWith("|recognise") || key.endsWith("|produce")
+    out[known ? key : progressKey(key, "recognise")] = card
+  }
+  return out
+}
+
 export function emptyProgress(): SetProgress {
   return { cards: {}, rounds: 0, lastStudied: 0, bestMatchTime: null, testHistory: [] }
 }
@@ -141,8 +185,21 @@ export function intervalFor(card: CardProgress, grade: ReviewGrade) {
   return applyReview(migrateCard(card), grade).interval
 }
 
-export function cardOf(progress: SetProgress | undefined, termId: string): CardProgress {
-  return progress?.cards?.[termId] ?? emptyCard()
+export function cardOf(progress: SetProgress | undefined, termId: string, direction: Direction = "recognise"): CardProgress {
+  return progress?.cards?.[progressKey(termId, direction)] ?? emptyCard()
+}
+
+/**
+ * The side of a word that is furthest behind. A word is only as known as its
+ * weaker direction, which is what a single badge against it should say.
+ */
+export function weakestCard(progress: SetProgress | undefined, termId: string, directions: Direction[]): CardProgress {
+  let weakest = cardOf(progress, termId, directions[0] ?? "recognise")
+  for (const direction of directions.slice(1)) {
+    const card = cardOf(progress, termId, direction)
+    if (card.box < weakest.box) weakest = card
+  }
+  return weakest
 }
 
 export type Mastery = {
@@ -154,19 +211,28 @@ export type Mastery = {
   percent: number
 }
 
-export function masteryFor(set: StudySet, progress?: SetProgress): Mastery {
+/**
+ * How much of a module is known.
+ *
+ * A word counts once per direction being learnt: with both on the schedule,
+ * a word only reaches the top when it can be recognised *and* produced, which
+ * is what knowing it means.
+ */
+export function masteryFor(set: StudySet, progress?: SetProgress, directions: Direction[] = ["recognise"]): Mastery {
   let mastered = 0
   let familiar = 0
   let learning = 0
   let notStudied = 0
   for (const term of set.terms) {
-    const card = cardOf(progress, term.id)
-    if (card.status === "mastered") mastered += 1
-    else if (card.status === "familiar") familiar += 1
-    else if (card.status === "learning") learning += 1
-    else notStudied += 1
+    for (const direction of directions) {
+      const card = cardOf(progress, term.id, direction)
+      if (card.status === "mastered") mastered += 1
+      else if (card.status === "familiar") familiar += 1
+      else if (card.status === "learning") learning += 1
+      else notStudied += 1
+    }
   }
-  const total = set.terms.length
+  const total = set.terms.length * directions.length
   const score = total === 0 ? 0 : (mastered * 1 + familiar * 0.6 + learning * 0.25) / total
   return { mastered, familiar, learning, notStudied, total, percent: Math.round(score * 100) }
 }
@@ -175,9 +241,14 @@ export function masteryFor(set: StudySet, progress?: SetProgress): Mastery {
  * Builds the queue for a Learn round: weakest cards first, mastered cards
  * appear rarely. Mirrors Quizlet's "Learn" rounds of up to 7 cards.
  */
-export function buildLearnRound(terms: Term[], progress: SetProgress | undefined, roundSize = 7): Term[] {
+export function buildLearnRound(
+  terms: Term[],
+  progress: SetProgress | undefined,
+  roundSize = 7,
+  direction: Direction = "recognise",
+): Term[] {
   const weighted = terms.map((term) => {
-    const card = cardOf(progress, term.id)
+    const card = cardOf(progress, term.id, direction)
     const base = card.status === "new" ? 0 : card.box * 10
     const penalty = card.incorrect * -3
     const recency = card.lastSeen ? Math.min(5, (Date.now() - card.lastSeen) / 3_600_000) * -1 : -5
@@ -187,8 +258,8 @@ export function buildLearnRound(terms: Term[], progress: SetProgress | undefined
   return weighted.slice(0, Math.min(roundSize, terms.length)).map((entry) => entry.term)
 }
 
-export function isRoundMastered(terms: Term[], progress: SetProgress | undefined) {
-  return terms.every((term) => cardOf(progress, term.id).box >= MAX_BOX)
+export function isRoundMastered(terms: Term[], progress: SetProgress | undefined, direction: Direction = "recognise") {
+  return terms.every((term) => cardOf(progress, term.id, direction).box >= MAX_BOX)
 }
 
 export function dayKey(date = new Date()) {

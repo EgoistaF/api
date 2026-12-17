@@ -12,6 +12,9 @@ import {
   applyReview,
   intervalFor,
   migrateCard,
+  migrateProgressKeys,
+  progressKey,
+  weakestCard,
   START_EASE,
   buildLearnRound,
   cardOf,
@@ -20,6 +23,7 @@ import {
   emptyProgress,
   isRoundMastered,
   masteryFor,
+  DIRECTIONS,
   MAX_BOX,
   statusForBox,
   streakFromDays,
@@ -98,10 +102,15 @@ check("box 5 is mastered", statusForBox(MAX_BOX), "mastered")
 const termsOf = (count) => Array.from({ length: count }, (_, i) => ({ id: "t" + i, term: "t" + i, definition: "d" + i, starred: false }))
 const setOf = (count) => ({ id: "s1", title: "s", description: "", terms: termsOf(count), folderId: null, createdAt: 0, updatedAt: 0, termLang: "de-DE", defLang: "ru-RU", author: "you" })
 
-const progressWith = (boxes) => {
+const progressWith = (boxes, direction = "recognise") => {
   const progress = emptyProgress()
   boxes.forEach((box, i) => {
-    progress.cards["t" + i] = { ...emptyCard(), box, status: statusForBox(box), lastSeen: box ? Date.now() : 0 }
+    progress.cards[progressKey("t" + i, direction)] = {
+      ...emptyCard(),
+      box,
+      status: statusForBox(box),
+      lastSeen: box ? Date.now() : 0,
+    }
   })
   return progress
 }
@@ -248,7 +257,7 @@ check("a wait of weeks reads in days", formatInterval(21), "21 дн.")
 check("a long wait reads in months", formatInterval(90), "3 месяца")
 check("a year reads in months", formatInterval(365), "12 месяцев")
 
-const stateWith = (cards) => ({
+const stateWith = (cards, { bothWays = false, direction = "recognise" } = {}) => ({
   version: 1,
   deleted: {},
   sets: [setOf(cards.length)],
@@ -256,12 +265,12 @@ const stateWith = (cards) => ({
   progress: {
     s1: {
       ...emptyProgress(),
-      cards: Object.fromEntries(cards.map((card, i) => ["t" + i, { ...emptyCard(), ...card }])),
+      cards: Object.fromEntries(cards.map((card, i) => [progressKey("t" + i, direction), { ...emptyCard(), ...card }])),
     },
   },
   verbProgress: {},
   recent: [],
-  settings: {},
+  settings: { reviewBothWays: bothWays },
   stats: { studyDays: [], cardsStudied: 0, sessions: 0 },
   profile: { name: "", username: "", plus: true },
 })
@@ -295,6 +304,73 @@ check("a wait of minutes reads in minutes", formatDueIn(now + 20 * MINUTE, now),
 check("a wait of hours reads in hours", formatDueIn(now + 5 * 3_600_000, now), "5 ч")
 check("a wait of days reads in days", formatDueIn(now + 3 * DAY, now), "3 дн.")
 check("a card already due reads as a minute", formatDueIn(now - DAY, now), "1 мин")
+
+/* ---------- the two directions of a word ---------- */
+
+{
+  check("a direction is part of the key", progressKey("t1", "produce"), "t1|produce")
+
+  const progress = emptyProgress()
+  progress.cards[progressKey("t0", "recognise")] = { ...emptyCard(), box: 5, status: "mastered", lastSeen: now }
+  ok("one direction does not answer for the other", cardOf(progress, "t0", "produce").status === "new")
+  check("each direction keeps its own progress", cardOf(progress, "t0", "recognise").box, 5)
+  check("recognition is what a card means by default", cardOf(progress, "t0"), cardOf(progress, "t0", "recognise"))
+  check("a word is only as known as its weaker side", weakestCard(progress, "t0", DIRECTIONS).box, 0)
+  check("with one direction on, that is the one that counts", weakestCard(progress, "t0", ["recognise"]).box, 5)
+
+  const set = setOf(2)
+  const known = progressWith([5, 5])
+  check("recognising both words is half of knowing them", masteryFor(set, known, DIRECTIONS).percent, 50)
+  check("counted one way round, the same module is finished", masteryFor(set, known, ["recognise"]).percent, 100)
+  check("both directions are counted as separate cards", masteryFor(set, known, DIRECTIONS).total, 4)
+}
+
+{
+  /* Recognition answered long ago, production never. */
+  const cards = [{ box: 1, lastSeen: now - 3 * DAY, status: "learning" }]
+
+  const oneWay = stateWith(cards)
+  check("with one direction on, only it is scheduled", collectDue(oneWay, now).length, 1)
+  check("the other direction is not even offered", collectFresh(oneWay).length, 0)
+
+  const bothWays = stateWith(cards, { bothWays: true })
+  const due = collectDue(bothWays, now)
+  check("the direction already learnt comes back", due.map((entry) => entry.direction), ["recognise"])
+  check(
+    "the direction never asked waits with the new cards",
+    collectFresh(bothWays).map((entry) => entry.direction),
+    ["produce"],
+  )
+}
+
+{
+  /* Answering one way round leaves the other where it was. */
+  const state = stateWith([{ box: 3, lastSeen: now - 40 * DAY, interval: 8, ease: 2.5, reps: 3, status: "familiar" }], {
+    bothWays: true,
+    direction: "produce",
+  })
+  const due = collectDue(state, now)
+  check("production has a schedule of its own", due.map((entry) => entry.direction), ["produce"])
+  check("recognition is untouched by it", cardOf(state.progress.s1, "t0", "recognise").lastSeen, 0)
+}
+
+/* ---------- progress saved when a card meant one direction ---------- */
+
+{
+  const legacy = { t0: { ...emptyCard(), box: 2, lastSeen: now, status: "familiar" } }
+  const moved = migrateProgressKeys(legacy)
+  check("an old key becomes the recognition card", Object.keys(moved), ["t0|recognise"])
+  check("the card itself is carried over whole", moved["t0|recognise"], legacy.t0)
+
+  const current = { "t0|recognise": emptyCard(), "t0|produce": emptyCard() }
+  check("keys that already name a direction are left alone", Object.keys(migrateProgressKeys(current)).sort(), [
+    "t0|produce",
+    "t0|recognise",
+  ])
+
+  const mixed = migrateProgressKeys({ t1: emptyCard(), "t2|produce": emptyCard() })
+  check("a half-migrated library is finished off", Object.keys(mixed).sort(), ["t1|recognise", "t2|produce"])
+}
 
 /* ---------- the day streak ---------- */
 

@@ -25,7 +25,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { useSet, useStore } from "@/lib/store"
-import { cardOf, masteryFor } from "@/lib/srs"
+import { directionsFor, masteryFor, weakestCard } from "@/lib/srs"
 import { formatTime, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { cardsMissingArticle, isGermanLang } from "@/lib/gender"
@@ -83,7 +83,8 @@ export default function SetPage() {
   if (!set) return <NotFoundSet />
 
   const progress = getProgress(set.id)
-  const mastery = masteryFor(set, progress)
+  const directions = directionsFor(state.settings.reviewBothWays)
+  const mastery = masteryFor(set, progress, directions)
   const folder = state.folders.find((item) => item.id === set.folderId)
   const terms = order ? (order.map((id) => set.terms.find((term) => term.id === id)).filter(Boolean) as typeof set.terms) : set.terms
   const current = terms[Math.min(index, terms.length - 1)]
@@ -333,7 +334,7 @@ export default function SetPage() {
         {german && <GenderLegend className="mb-3" />}
         <div className="space-y-2">
           {set.terms.map((term) => {
-            const card = cardOf(progress, term.id)
+            const card = weakestCard(progress, term.id, directions)
             return (
               <div key={term.id} className="flex items-start gap-3 rounded-xl border bg-card p-4">
                 <div className="min-w-0 flex-1 sm:flex sm:items-start sm:gap-4">

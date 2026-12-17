@@ -79,7 +79,8 @@ export default function SpellPage() {
     const result = gradeAnswer(input, current.term, state.settings.accentInsensitive, state.settings.requireArticle)
     const correct = result === "correct"
     setVerdict(result)
-    recordAnswer(set.id, current.id, correct)
+    /* Dictation is always the word itself being produced. */
+    recordAnswer(set.id, current.id, correct, "produce")
     setStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) setMissed((prev) => [...prev, current])
   }
@@ -175,7 +176,7 @@ export default function SpellPage() {
             onSkip={() => {
               if (!current || !set) return
               setVerdict("wrong")
-              recordAnswer(set.id, current.id, false)
+              recordAnswer(set.id, current.id, false, "produce")
               setStats((prev) => ({ ...prev, wrong: prev.wrong + 1 }))
               setMissed((prev) => [...prev, current])
             }}

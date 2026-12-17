@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { Copy, Folder, MoreHorizontal, Pencil, Star, Trash2 } from "lucide-react"
 import type { StudySet } from "@/lib/types"
 import { useStore } from "@/lib/store"
-import { masteryFor } from "@/lib/srs"
+import { directionsFor, masteryFor } from "@/lib/srs"
 import { plural, relativeDate } from "@/lib/text"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,7 +24,7 @@ export function SetCard({ set, compact = false }: { set: StudySet; compact?: boo
   const { state, getProgress, deleteSet, duplicateSet, moveSetToFolder } = useStore()
   const router = useRouter()
   const progress = getProgress(set.id)
-  const mastery = masteryFor(set, progress)
+  const mastery = masteryFor(set, progress, directionsFor(state.settings.reviewBothWays))
   const starred = set.terms.filter((term) => term.starred).length
   const folder = state.folders.find((item) => item.id === set.folderId)
 

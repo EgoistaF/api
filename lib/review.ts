@@ -1,6 +1,6 @@
 import type { AppState, CardProgress, StudySet, Term } from "./types"
 import { splitArticle, type Article } from "./gender.ts"
-import { cardOf, emptyProgress, migrateCard } from "./srs.ts"
+import { cardOf, directionsFor, emptyProgress, migrateCard, type Direction } from "./srs.ts"
 import { VERBS } from "./verbs/data.ts"
 import { personsFor } from "./verbs/conjugate.ts"
 import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types.ts"
@@ -8,7 +8,12 @@ import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types.t
 const DAY = 86_400_000
 const MINUTE = 60_000
 
-export type DueCard = { set: StudySet; term: Term; box: number; dueAt: number }
+export type DueCard = { set: StudySet; term: Term; direction: Direction; box: number; dueAt: number }
+
+/** The directions this library is being learnt in, from the settings. */
+function directionsOf(state: AppState): Direction[] {
+  return directionsFor(state.settings?.reviewBothWays !== false)
+}
 
 /**
  * When a card comes back.
@@ -37,13 +42,16 @@ export function formatInterval(days: number) {
 /** Cards that have been studied before and whose interval has elapsed. */
 export function collectDue(state: AppState, now = Date.now()): DueCard[] {
   const out: DueCard[] = []
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
     for (const term of set.terms) {
-      const card = cardOf(progress, term.id)
-      if (!card.lastSeen) continue
-      const dueAt = dueAtFor(card)
-      if (dueAt <= now) out.push({ set, term, box: card.box, dueAt })
+      for (const direction of directions) {
+        const card = cardOf(progress, term.id, direction)
+        if (!card.lastSeen) continue
+        const dueAt = dueAtFor(card)
+        if (dueAt <= now) out.push({ set, term, direction, box: card.box, dueAt })
+      }
     }
   }
   // The most overdue first: those are closest to being forgotten.
@@ -53,12 +61,14 @@ export function collectDue(state: AppState, now = Date.now()): DueCard[] {
 /** Cards never answered yet, oldest set first. */
 export function collectFresh(state: AppState): DueCard[] {
   const out: DueCard[] = []
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
     for (const term of set.terms) {
-      const card = cardOf(progress, term.id)
-      if (card.lastSeen) continue
-      out.push({ set, term, box: 0, dueAt: 0 })
+      for (const direction of directions) {
+        if (cardOf(progress, term.id, direction).lastSeen) continue
+        out.push({ set, term, direction, box: 0, dueAt: 0 })
+      }
     }
   }
   return out
@@ -109,9 +119,12 @@ export function nextDueAt(state: AppState, now = Date.now()): number | null {
     const dueAt = dueAtFor(card)
     if (dueAt > now && (soonest === null || dueAt < soonest)) soonest = dueAt
   }
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
-    for (const term of set.terms) consider(cardOf(progress, term.id))
+    for (const term of set.terms) {
+      for (const direction of directions) consider(cardOf(progress, term.id, direction))
+    }
   }
   for (const [key, card] of Object.entries(state.verbProgress ?? {})) {
     if (parseVerbKey(key) && card) consider(card)
