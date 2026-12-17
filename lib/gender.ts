@@ -17,6 +17,27 @@ export const GENDER_COLORS: Record<Article, string> = {
   das: "var(--gender-n)",
 }
 
+/**
+ * The second, colourless mark of gender.
+ *
+ * Red and green are the pair deuteranopia takes away, and that is die against
+ * das — about one man in twelve would have had nothing else to go on. Each
+ * article now also carries its own underline, which costs no width, survives
+ * a screenshot in greyscale, and scales with the text.
+ */
+export const GENDER_UNDERLINES: Record<Article, "solid" | "double" | "dotted"> = {
+  der: "solid",
+  die: "double",
+  das: "dotted",
+}
+
+/** Said in words, for the legend and for anything hovered. */
+export const GENDER_UNDERLINE_CAPTIONS: Record<Article, string> = {
+  der: "сплошное подчёркивание",
+  die: "двойное подчёркивание",
+  das: "пунктирное подчёркивание",
+}
+
 export const GENDER_LABELS: Record<Article, string> = {
   der: "мужской род",
   die: "женский род",

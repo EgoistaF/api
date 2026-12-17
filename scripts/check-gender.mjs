@@ -6,7 +6,15 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { buildDictionary, serializeDictionary } from "./gender-dictionary-source.mjs"
-import { genderOf, splitArticle } from "../lib/gender.ts"
+import {
+  ARTICLES,
+  GENDER_COLORS,
+  GENDER_LEGEND,
+  GENDER_UNDERLINE_CAPTIONS,
+  GENDER_UNDERLINES,
+  genderOf,
+  splitArticle,
+} from "../lib/gender.ts"
 import { A1_PACKS } from "../lib/catalog/a1.ts"
 import { A2_PACKS } from "../lib/catalog/a2.ts"
 import { B1_PACKS } from "../lib/catalog/b1.ts"
@@ -94,6 +102,23 @@ for (const [word, article] of [
 ]) {
   const got = genderOf(word)
   check(got?.article === article, `"${word}" should read as ${article}, got ${got?.article ?? "none"}`)
+}
+
+/* Gender is never carried by colour alone: die is red and das is green. */
+{
+  const underlines = ARTICLES.map((article) => GENDER_UNDERLINES[article])
+  check(underlines.every(Boolean), "an article has no underline of its own")
+  check(new Set(underlines).size === ARTICLES.length, `the underlines repeat: ${underlines.join(", ")}`)
+  const colors = ARTICLES.map((article) => GENDER_COLORS[article])
+  check(new Set(colors).size === ARTICLES.length, "the colours repeat")
+  for (const article of ARTICLES) {
+    check(Boolean(GENDER_UNDERLINE_CAPTIONS[article]), `${article} has no wording for its underline`)
+  }
+  check(GENDER_LEGEND.length === ARTICLES.length, "the legend does not cover every article")
+  check(
+    GENDER_LEGEND.every((entry) => ARTICLES.includes(entry.article)),
+    "the legend names an article that does not exist",
+  )
 }
 
 console.log(failures.length ? failures.join("\n") : `all ${passed} gender checks passed`)

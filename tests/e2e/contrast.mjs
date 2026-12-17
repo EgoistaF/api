@@ -80,8 +80,45 @@ const parse = (s) => (s.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number)
     }
   }
 
+  await step('gender is readable without colour', async () => {
+    await page.evaluate(() => {
+      const key = 'quizmaster.state.v1'
+      const state = JSON.parse(localStorage.getItem(key))
+      state.sets.unshift({
+        id: 'set_gender', title: 'QA · род', description: '', folderId: null,
+        createdAt: Date.now(), updatedAt: Date.now(), termLang: 'de-DE', defLang: 'ru-RU', author: 'you',
+        terms: [
+          { id: 'gq1', term: 'Garten', definition: 'сад', starred: false },
+          { id: 'gq2', term: 'Wohnung', definition: 'квартира', starred: false },
+          { id: 'gq3', term: 'Mädchen', definition: 'девочка', starred: false },
+        ],
+      })
+      localStorage.setItem(key, JSON.stringify(state))
+    })
+    await page.goto(BASE + '/set/set_gender', { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=Garten')
+
+    /* The gender of these three is looked up, so colour used to be all there was. */
+    const marks = {}
+    for (const word of ['Garten', 'Wohnung', 'Mädchen']) {
+      const style = await page.locator(`span[title]:text-is("${word}")`).first().evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return { line: cs.textDecorationLine, style: cs.textDecorationStyle, color: cs.color, title: el.getAttribute('title') }
+      })
+      if (!/underline/.test(style.line)) throw new Error(`${word} carries no underline`)
+      if (!style.title || !/подчёркивание/.test(style.title)) throw new Error(`${word} does not say what its mark means`)
+      marks[word] = style
+    }
+    const styles = Object.values(marks).map((mark) => mark.style)
+    note(Object.entries(marks).map(([word, mark]) => `${word}: ${mark.style}`).join(', '))
+    if (new Set(styles).size !== 3) throw new Error('two genders share an underline: ' + styles.join(', '))
+    const colors = Object.values(marks).map((mark) => mark.color)
+    if (new Set(colors).size !== 3) throw new Error('two genders share a colour: ' + colors.join(', '))
+  })
+
   console.log(`\nlow-contrast text nodes: ${lowContrast} (skipped as layered/translucent: ${unmeasured})`)
   console.log('page errors: ' + errs.length)
   errs.slice(0, 3).forEach((e) => console.log('  ' + e))
+  if (lowContrast) process.exitCode = 1
   await b.close()
 })()
