@@ -2,13 +2,15 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Headphones, RotateCcw, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { answerHint, gradeAnswer, shuffle } from "@/lib/text"
 import { speak, stopSpeaking } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
@@ -17,8 +19,14 @@ import { LiveStatus, VerdictBanner, WrittenInput, type Verdict } from "@/compone
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти к следующему" },
+  { keys: ["Ctrl", "Space"], label: "Прослушать слово снова" },
+]
+
 export default function SpellPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, completeRound } = useStore()
   const set = useSet(params.id)
 
@@ -64,6 +72,27 @@ export default function SpellPage() {
   }, [current?.id])
 
   React.useEffect(() => () => stopSpeaking(), [])
+
+  const replay = React.useCallback(() => {
+    if (current && set) speak(current.term, set.termLang)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, set?.id])
+
+  useHotkeys(
+    {
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict === "idle" ? undefined : () => next(),
+      /*
+       * The answer box is focused the whole time here, where a bare space is a
+       * space in the answer — so the combo is the one that always works, and
+       * the bare key only once the typing is done.
+       */
+      "ctrl+space": replay,
+      space: replay,
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && !done,
+  )
 
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
@@ -137,6 +166,7 @@ export default function SpellPage() {
       title={set.title}
       subtitle={`Диктант · ${index + 1} из ${queue.length}`}
       progress={((index + 1) / queue.length) * 100}
+      hints={HINTS}
     >
       <div className="mx-auto max-w-2xl px-4 py-8">
         {!supported && (
@@ -152,7 +182,7 @@ export default function SpellPage() {
             size="lg"
             variant="outline"
             className="mt-5 h-14 rounded-full border-2 px-8 font-bold"
-            onClick={() => speak(current.term, set.termLang)}
+            onClick={replay}
           >
             <Volume2 className="size-5" />
             Прослушать снова

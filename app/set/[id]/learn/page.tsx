@@ -2,14 +2,16 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowRight, Settings2, Sparkles, Star, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
 import { buildLearnRound, cardOf, masteryFor, MAX_BOX, type Direction } from "@/lib/srs"
+import { digitKeys, useHotkeys } from "@/lib/hotkeys"
 import { answerHint, gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
@@ -24,8 +26,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 type Question = { term: Term; kind: "choice" | "written" }
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["1", "…", "4"], label: "Выбрать вариант ответа" },
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти дальше" },
+]
+
 export default function LearnPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, completeRound, toggleStar, updateSettings, getProgress } = useStore()
   const set = useSet(params.id)
 
@@ -135,23 +143,17 @@ export default function LearnPage() {
     if (correct) window.setTimeout(() => goNext(), 550)
   }
 
-  // digit shortcuts for choices
-  React.useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!question || question.kind !== "choice" || verdict !== "idle") {
-        if (verdict !== "idle" && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault()
-          goNext()
-        }
-        return
-      }
-      const digit = Number(event.key)
-      if (digit >= 1 && digit <= options.length) selectChoice(options[digit - 1].id)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [question, verdict, options])
+  const picking = question?.kind === "choice" && verdict === "idle"
+  useHotkeys(
+    {
+      ...digitKeys(picking ? options.length : 0, (position) => selectChoice(options[position].id)),
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict === "idle" ? undefined : goNext,
+      space: verdict === "idle" ? undefined : goNext,
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && phase === "question",
+  )
 
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
@@ -248,6 +250,7 @@ export default function LearnPage() {
       title={set.title}
       subtitle={`Заучивание · раунд ${roundNumber} · ${roundIndex + 1}/${queue.length}`}
       progress={((roundIndex + 1) / queue.length) * 100}
+      hints={HINTS}
       right={
         <Popover>
           <PopoverTrigger asChild>

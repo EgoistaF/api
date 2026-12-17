@@ -4,6 +4,7 @@ import Link from "next/link"
 import { X } from "lucide-react"
 import type React from "react"
 import { Button } from "@/components/ui/button"
+import { KeyHint, type KeyHintItem } from "@/components/key-hint"
 
 /** Distraction-free chrome shared by every study mode. */
 export function StudyShell({
@@ -12,6 +13,7 @@ export function StudyShell({
   subtitle,
   progress,
   right,
+  hints,
   children,
 }: {
   setId: string
@@ -19,6 +21,8 @@ export function StudyShell({
   subtitle?: string
   progress?: number
   right?: React.ReactNode
+  /** The mode's shortcuts, listed behind the keyboard button in the header. */
+  hints?: KeyHintItem[]
   children: React.ReactNode
 }) {
   return (
@@ -29,6 +33,7 @@ export function StudyShell({
             <p className="truncate text-sm font-bold">{title}</p>
             {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
           </div>
+          {hints?.length ? <KeyHint items={hints} /> : null}
           {right}
           <Button asChild variant="ghost" size="icon" aria-label="Закрыть режим">
             <Link href={`/set/${setId}`}>

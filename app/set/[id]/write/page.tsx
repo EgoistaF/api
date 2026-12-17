@@ -2,13 +2,15 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { RotateCcw, Settings2, Star, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { answerHint, gradeAnswer, isPassingGrade, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
@@ -20,8 +22,14 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти к следующему" },
+  { keys: ["Ctrl", "Space"], label: "Озвучить вопрос" },
+]
+
 export default function WritePage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, completeRound, toggleStar, updateSettings } = useStore()
   const set = useSet(params.id)
 
@@ -59,6 +67,21 @@ export default function WritePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, pool.length])
 
+  const current = queue[index]
+
+  /* While the answer box is live it owns Enter, so this is the "дальше" half. */
+  useHotkeys(
+    {
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict === "idle" ? undefined : () => next(),
+      "ctrl+space": () => {
+        if (current) speak(askTermFirst ? current.term : current.definition, askTermFirst ? set?.termLang : set?.defLang)
+      },
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && !done,
+  )
+
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
   if (!pool.length)
@@ -67,8 +90,6 @@ export default function WritePage() {
         <EmptyPool setId={set.id} starredOnly={starredOnly} onShowAll={() => setStarredOnly(false)} />
       </StudyShell>
     )
-
-  const current = queue[index]
 
   function submit() {
     if (!current || verdict !== "idle" || !set) return
@@ -152,6 +173,7 @@ export default function WritePage() {
       title={set.title}
       subtitle={`Письмо · ${index + 1} из ${queue.length}`}
       progress={((index + 1) / queue.length) * 100}
+      hints={HINTS}
       right={
         <Popover>
           <PopoverTrigger asChild>

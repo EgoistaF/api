@@ -42,8 +42,10 @@ export function Flashcard({
         tabIndex={0}
         aria-label="Перевернуть карточку"
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" || event.key === " ") {
             event.preventDefault()
+            /* The mode flips on the same keys; stop the card flipping twice. */
+            event.stopPropagation()
             onFlip()
           }
         }}

@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { Check, RotateCcw, Trophy, Volume2, X, Zap } from "lucide-react"
 import { useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { collectArticleCards, type ArticleCard } from "@/lib/review"
 import { GENDER_COLORS as ARTICLE_COLORS } from "@/lib/gender"
 import { plural, shuffle } from "@/lib/text"
@@ -42,17 +43,15 @@ export default function ArticlesPage() {
   const pool = React.useMemo(() => (ready ? collectArticleCards(state) : []), [state, ready])
   const current = queue?.[index]
 
-  React.useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!current || picked) return
-      const key = event.key.toLowerCase()
-      const map: Record<string, string> = { "1": "der", "2": "die", "3": "das" }
-      if (map[key]) choose(map[key])
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, picked])
+  useHotkeys(
+    {
+      "1": () => choose("der"),
+      "2": () => choose("die"),
+      "3": () => choose("das"),
+      escape: () => setQueue(null),
+    },
+    Boolean(current) && !picked,
+  )
 
   if (!ready) return <Skeleton className="mx-auto mt-10 h-80 max-w-2xl rounded-xl" />
 
@@ -254,7 +253,8 @@ export default function ArticlesPage() {
         <span className="text-destructive">Ошибок: {stats.wrong}</span>
       </div>
       <p className="mt-3 text-center text-xs text-muted-foreground">
-        Клавиши 1, 2, 3 — быстрый выбор. {pool.length} {plural(pool.length, "слово", "слова", "слов")} в базе.
+        Клавиши 1, 2, 3 — быстрый выбор, Esc — выйти. {pool.length} {plural(pool.length, "слово", "слова", "слов")} в
+        базе.
       </p>
     </div>
   )

@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { CalendarCheck, Clock, Flame, Languages, Sparkles, Volume2 } from "lucide-react"
 import { useStore } from "@/lib/store"
 import {
@@ -17,10 +18,12 @@ import {
 } from "@/lib/review"
 import { cardOf, DIRECTION_LABELS, intervalFor, streakFromDays, type ReviewGrade } from "@/lib/srs"
 import { gradeAnswer, isPassingGrade, pickRandom, plural, shuffle } from "@/lib/text"
+import { digitKeys, useHotkeys } from "@/lib/hotkeys"
 import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
 import { ChoiceGrid, LiveStatus, VerdictBanner, WrittenInput, type GradeOption, type Verdict } from "@/components/answer-ui"
 import { VerbQuestion } from "@/components/verb-question"
+import { KeyHint, type KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { Confetti } from "@/components/confetti"
 import { Button } from "@/components/ui/button"
@@ -30,9 +33,16 @@ const SESSION_CAP = 40
 /** New cards are offered a handful at a time, however many are waiting. */
 const NEW_CARD_CAP = 20
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["1", "…", "4"], label: "Выбрать вариант ответа" },
+  { keys: ["1", "2", "3"], label: "Оценить ответ: трудно, нормально, легко" },
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти дальше" },
+]
+
 type Item = { kind: "card"; card: DueCard } | { kind: "verb"; slot: DueVerb; person: Person }
 
 export default function ReviewPage() {
+  const router = useRouter()
   const { state, ready, recordReview, regradeReview, recordVerbAnswer, completeRound } = useStore()
   const [queue, setQueue] = React.useState<Item[] | null>(null)
   const [index, setIndex] = React.useState(0)
@@ -106,7 +116,53 @@ export default function ReviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCard?.term.id, currentCard?.direction])
 
+  /* Picking an option and then rating the answer never overlap, so both use 1-3. */
+  const choosing = Boolean(currentCard) && (currentCard?.box ?? 0) < 2 && verdict === "idle"
+  const rating = verdict !== "idle" && verdict !== "wrong" && verdict !== "wrong-article" && grades.length > 0
+
+  useHotkeys(
+    {
+      ...digitKeys(choosing ? options.length : 0, (position) => answerChoice(options[position].id)),
+      ...(rating
+        ? {
+            "1": () => pickGrade("hard"),
+            "2": () => pickGrade("good"),
+            "3": () => pickGrade("easy"),
+          }
+        : {}),
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict !== "idle" && !rating ? finishCard : undefined,
+      escape: () => {
+        if (queue && !done) setDone(true)
+        else router.push("/")
+      },
+    },
+    ready,
+  )
+
   if (!ready) return <Skeleton className="mx-auto mt-10 h-80 max-w-2xl rounded-xl" />
+
+  function answerChoice(id: string) {
+    if (!currentCard || verdict !== "idle") return
+    setPicked(id)
+    const correct = id === currentCard.term.id
+    setVerdict(correct ? "correct" : "wrong")
+    score(correct)
+    recordReview(currentCard.set.id, currentCard.term.id, currentCard.direction, correct ? "good" : "again")
+  }
+
+  /** Closes the card off: the last one in the queue also closes the session. */
+  function finishCard() {
+    if (currentCard && queue && index + 1 >= queue.length) completeRound(currentCard.set.id)
+    next()
+  }
+
+  function pickGrade(grade: ReviewGrade) {
+    /* "Нормально" is what the answer was already recorded as. */
+    if (grade !== "good" && baseCard && currentCard)
+      regradeReview(currentCard.set.id, currentCard.term.id, currentCard.direction, baseCard, grade)
+    finishCard()
+  }
 
   function start(items: Item[]) {
     setQueue(shuffle(items).slice(0, SESSION_CAP))
@@ -264,8 +320,11 @@ export default function ReviewPage() {
         <span className="truncate text-muted-foreground">
           {current.kind === "card" ? current.card.set.title : "Спряжение глаголов"}
         </span>
-        <span className="tabular-nums">
-          {index + 1} / {queue.length}
+        <span className="flex items-center gap-1">
+          <span className="tabular-nums">
+            {index + 1} / {queue.length}
+          </span>
+          <KeyHint items={HINTS} />
         </span>
       </div>
       <div className="mb-6 h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -340,14 +399,7 @@ export default function ReviewPage() {
                 answerId={currentCard!.term.id}
                 selectedId={picked}
                 disabled={verdict !== "idle"}
-                onSelect={(id) => {
-                  if (verdict !== "idle") return
-                  setPicked(id)
-                  const correct = id === currentCard!.term.id
-                  setVerdict(correct ? "correct" : "wrong")
-                  score(correct)
-                  recordReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, correct ? "good" : "again")
-                }}
+                onSelect={answerChoice}
                 lang={asked!.answerLang}
               />
             )}
@@ -363,17 +415,8 @@ export default function ReviewPage() {
               correctAnswer={asked!.answer}
               lang={asked!.answerLang}
               grades={grades}
-              onGrade={(grade) => {
-                /* "Нормально" is what the answer was already recorded as. */
-                if (grade !== "good" && baseCard)
-                  regradeReview(currentCard!.set.id, currentCard!.term.id, currentCard!.direction, baseCard, grade)
-                if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
-                next()
-              }}
-              onNext={() => {
-                if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
-                next()
-              }}
+              onGrade={pickGrade}
+              onNext={finishCard}
             />
           </div>
         </>
