@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { GenderTerm } from "@/components/gender-term"
 import type { GradeResult } from "@/lib/text"
+import type { ReviewGrade } from "@/lib/srs"
 import { cn } from "@/lib/utils"
 
 export type Verdict = "idle" | GradeResult
@@ -144,19 +145,32 @@ const VERDICT_TITLES: Record<Exclude<Verdict, "idle">, string> = {
   wrong: "Правильный ответ:",
 }
 
+/** One button of the "how hard was it" row, with the wait it would buy. */
+export type GradeOption = { grade: ReviewGrade; label: string; caption: string }
+
 export function VerdictBanner({
   verdict,
   correctAnswer,
   onNext,
   lang,
+  grades,
+  onGrade,
 }: {
   verdict: Verdict
   correctAnswer: string
   onNext: () => void
   /** Language of the answer, so German articles carry their gender colour. */
   lang?: string | null
+  /**
+   * Offered instead of "Дальше" when the word was remembered: how hard it was
+   * is what sets the next interval, and only the learner knows that.
+   */
+  grades?: GradeOption[]
+  onGrade?: (grade: ReviewGrade) => void
 }) {
   if (verdict === "idle") return null
+  const remembered = verdict !== "wrong" && verdict !== "wrong-article"
+  const asking = remembered && grades?.length && onGrade
   return (
     <div
       className={cn(
@@ -168,16 +182,33 @@ export function VerdictBanner({
     >
       <div className="min-w-0">
         <p className="font-extrabold">{VERDICT_TITLES[verdict]}</p>
+        {asking && <p className="mt-0.5 text-sm font-semibold text-muted-foreground">Насколько было трудно?</p>}
         {verdict !== "correct" && (
           <p className="mt-0.5 break-words font-semibold">
             <GenderTerm text={correctAnswer} lang={lang} />
           </p>
         )}
       </div>
-      <Button onClick={onNext} className="rounded-full font-bold">
-        Дальше
-        <CornerDownLeft className="size-4" />
-      </Button>
+      {asking ? (
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          {grades!.map((option) => (
+            <Button
+              key={option.grade}
+              variant={option.grade === "good" ? "default" : "outline"}
+              className="h-auto flex-1 flex-col gap-0 rounded-xl px-4 py-2 font-bold sm:flex-none"
+              onClick={() => onGrade!(option.grade)}
+            >
+              <span>{option.label}</span>
+              <span className="text-[0.7rem] font-semibold opacity-70">{option.caption}</span>
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <Button onClick={onNext} className="rounded-full font-bold">
+          Дальше
+          <CornerDownLeft className="size-4" />
+        </Button>
+      )}
     </div>
   )
 }

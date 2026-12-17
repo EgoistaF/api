@@ -9,16 +9,17 @@ import {
   collectDueVerbs,
   collectFresh,
   formatDueIn,
+  formatInterval,
   nextDueAt,
   personForSlot,
   type DueCard,
   type DueVerb,
 } from "@/lib/review"
-import { streakFromDays } from "@/lib/srs"
+import { cardOf, intervalFor, streakFromDays, type ReviewGrade } from "@/lib/srs"
 import { gradeAnswer, isPassingGrade, pickRandom, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
-import { ChoiceGrid, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
+import { ChoiceGrid, VerdictBanner, WrittenInput, type GradeOption, type Verdict } from "@/components/answer-ui"
 import { VerbQuestion } from "@/components/verb-question"
 import { GenderTerm } from "@/components/gender-term"
 import { Confetti } from "@/components/confetti"
@@ -30,7 +31,7 @@ const SESSION_CAP = 40
 type Item = { kind: "card"; card: DueCard } | { kind: "verb"; slot: DueVerb; person: Person }
 
 export default function ReviewPage() {
-  const { state, ready, recordAnswer, recordVerbAnswer, completeRound } = useStore()
+  const { state, ready, recordReview, regradeReview, recordVerbAnswer, completeRound } = useStore()
   const [queue, setQueue] = React.useState<Item[] | null>(null)
   const [index, setIndex] = React.useState(0)
   const [input, setInput] = React.useState("")
@@ -48,6 +49,28 @@ export default function ReviewPage() {
 
   const current = queue?.[index]
   const currentCard = current?.kind === "card" ? current.card : null
+
+  /**
+   * The card as it stood before this question was answered. Deliberately not
+   * recomputed when the progress changes: the three buttons must go on
+   * offering what the answer itself would buy, and a re-grade starts here too.
+   */
+  const baseCard = React.useMemo(
+    () => (currentCard ? cardOf(state.progress[currentCard.set.id], currentCard.term.id) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentCard?.set.id, currentCard?.term.id],
+  )
+
+  /* How hard it was decides the next interval, so the buttons say what each buys. */
+  const grades: GradeOption[] = React.useMemo(() => {
+    if (!baseCard) return []
+    const labels: { grade: ReviewGrade; label: string }[] = [
+      { grade: "hard", label: "Трудно" },
+      { grade: "good", label: "Нормально" },
+      { grade: "easy", label: "Легко" },
+    ]
+    return labels.map(({ grade, label }) => ({ grade, label, caption: formatInterval(intervalFor(baseCard, grade)) }))
+  }, [baseCard])
 
   const options = React.useMemo(() => {
     if (!currentCard || currentCard.box >= 2) return []
@@ -105,7 +128,8 @@ export default function ReviewPage() {
           </span>
           <h1 className="display-type mt-4 text-2xl font-extrabold tracking-tight">Повторение по расписанию</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Карточка возвращается всё реже: через 1, 2, 4, 8 и 21 день. Так слова уходят в долговременную память.
+            Интервал у каждого слова свой: трудное возвращается в тот же день, лёгкое — через недели. Так слова уходят в
+            долговременную память.
           </p>
         </div>
 
@@ -275,12 +299,12 @@ export default function ReviewPage() {
                   )
                   setVerdict(result)
                   const correct = isPassingGrade(result)
-                  recordAnswer(currentCard!.set.id, currentCard!.term.id, correct)
                   score(correct)
+                  recordReview(currentCard!.set.id, currentCard!.term.id, correct ? "good" : "again")
                 }}
                 onSkip={() => {
                   setVerdict("wrong")
-                  recordAnswer(currentCard!.set.id, currentCard!.term.id, false)
+                  recordReview(currentCard!.set.id, currentCard!.term.id, "again")
                   score(false)
                 }}
               />
@@ -295,24 +319,28 @@ export default function ReviewPage() {
                   setPicked(id)
                   const correct = id === currentCard!.term.id
                   setVerdict(correct ? "correct" : "wrong")
-                  recordAnswer(currentCard!.set.id, currentCard!.term.id, correct)
                   score(correct)
-                  if (correct) window.setTimeout(next, 550)
+                  recordReview(currentCard!.set.id, currentCard!.term.id, correct ? "good" : "again")
                 }}
                 lang={currentCard!.set.defLang}
               />
             )}
-            {(currentCard!.box >= 2 || verdict === "wrong") && (
-              <VerdictBanner
-                verdict={verdict}
-                correctAnswer={currentCard!.term.definition}
-                lang={currentCard!.set.defLang}
-                onNext={() => {
-                  if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
-                  next()
-                }}
-              />
-            )}
+            <VerdictBanner
+              verdict={verdict}
+              correctAnswer={currentCard!.term.definition}
+              lang={currentCard!.set.defLang}
+              grades={grades}
+              onGrade={(grade) => {
+                /* "Нормально" is what the answer was already recorded as. */
+                if (grade !== "good" && baseCard) regradeReview(currentCard!.set.id, currentCard!.term.id, baseCard, grade)
+                if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
+                next()
+              }}
+              onNext={() => {
+                if (queue && index + 1 >= queue.length) completeRound(currentCard!.set.id)
+                next()
+              }}
+            />
           </div>
         </>
       )}

@@ -29,12 +29,26 @@ export type Folder = {
 export type CardStatus = "new" | "learning" | "familiar" | "mastered"
 
 export type CardProgress = {
+  /** How well the card is known, 0…5. Drives the status and what is asked. */
   box: number
   correct: number
   incorrect: number
   streak: number
   lastSeen: number
   status: CardStatus
+  /* --- SM-2: when the card comes back, card by card --- */
+  /** How fast this card's interval grows. 1.3 … 2.8, 2.5 to start with. */
+  ease: number
+  /**
+   * Days until the card comes back, counted from lastSeen; under a day while
+   * it is being relearnt. The due date is this and nothing else, so there is
+   * no second copy of it to fall out of step — see dueAtFor.
+   */
+  interval: number
+  /** Reviews passed in a row; back to 0 after it is forgotten. */
+  reps: number
+  /** How often it has been forgotten. */
+  lapses: number
 }
 
 export type TestResult = {

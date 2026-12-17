@@ -9,6 +9,10 @@
  */
 import {
   applyAnswer,
+  applyReview,
+  intervalFor,
+  migrateCard,
+  START_EASE,
   buildLearnRound,
   cardOf,
   dayKey,
@@ -20,7 +24,7 @@ import {
   statusForBox,
   streakFromDays,
 } from "../lib/srs.ts"
-import { collectDue, collectFresh, dueAtFor, formatDueIn, nextDueAt } from "../lib/review.ts"
+import { collectDue, collectFresh, dueAtFor, formatDueIn, formatInterval, nextDueAt } from "../lib/review.ts"
 
 let passed = 0
 const failures = []
@@ -31,6 +35,8 @@ const check = (name, got, want) => {
   if (a === b) passed += 1
   else failures.push(`${name}: ${a}, expected ${b}`)
 }
+
+const note = (text) => console.log("     " + text)
 
 const ok = (name, condition) => {
   if (condition) passed += 1
@@ -139,17 +145,108 @@ const progressWith = (boxes) => {
   ok("an untouched module is not finished", !isRoundMastered(set.terms, undefined))
 }
 
-/* ---------- when a card comes back ---------- */
+/* ---------- how hard it was decides when it comes back ---------- */
 
 const now = Date.now()
+const graded = (card, grade) => applyReview({ ...emptyCard(), ...card }, grade, now)
 
-check("a card never answered is not scheduled", dueAtFor(0, 0), 0)
-check("a card just got wrong comes back in ten minutes", dueAtFor(now, 0) - now, 10 * MINUTE)
-check("box 1 waits a day", dueAtFor(now, 1) - now, DAY)
-check("box 2 waits two days", dueAtFor(now, 2) - now, 2 * DAY)
-check("box 3 waits four days", dueAtFor(now, 3) - now, 4 * DAY)
-check("box 4 waits eight days", dueAtFor(now, 4) - now, 8 * DAY)
-check("box 5 waits three weeks", dueAtFor(now, 5) - now, 21 * DAY)
+check("a card never answered is not scheduled", dueAtFor(emptyCard()), 0)
+
+{
+  const again = graded({}, "again")
+  check("a forgotten card comes back inside the sitting", Math.round((dueAtFor(again) - now) / MINUTE), 10)
+  check("a forgotten card is counted as a lapse", again.lapses, 1)
+  check("a forgotten card starts its run again", again.reps, 0)
+}
+
+{
+  const hard = graded({}, "hard")
+  const good = graded({}, "good")
+  const easy = graded({}, "easy")
+  check("a card found hard comes back the same day", hard.interval, 0.5)
+  check("a card answered normally comes back tomorrow", good.interval, 1)
+  check("a card that was obvious waits three days", easy.interval, 3)
+  ok("the harder it was, the sooner it is back", hard.interval < good.interval && good.interval < easy.interval)
+  check("the due date follows the interval", dueAtFor(good), now + DAY)
+}
+
+{
+  /* The same word, answered the same number of times, graded differently. */
+  let struggling = emptyCard()
+  let fluent = emptyCard()
+  for (let i = 0; i < 4; i++) {
+    struggling = applyReview(struggling, "hard", now)
+    fluent = applyReview(fluent, "easy", now)
+  }
+  note(`after four answers: hard ${struggling.interval} d, easy ${fluent.interval} d`)
+  ok("a word that keeps being hard waits far less", struggling.interval * 4 < fluent.interval)
+  ok("being hard lowers the ease", struggling.ease < START_EASE)
+  ok("being easy raises the ease", fluent.ease > START_EASE)
+  check("the ease never falls through the floor", applyReview({ ...emptyCard(), ease: 1.3 }, "again", now).ease, 1.3)
+  check("the ease never climbs through the ceiling", applyReview({ ...emptyCard(), ease: 2.8, reps: 3, interval: 10 }, "easy", now).ease, 2.8)
+}
+
+{
+  /* Answered "normally" every time: 1, 6, then the ease takes over. */
+  const first = graded({}, "good")
+  const second = applyReview(first, "good", now)
+  const third = applyReview(second, "good", now)
+  check("the second interval is six days", second.interval, 6)
+  check("the third is the second stretched by the ease", third.interval, 15)
+  ok("each interval is longer than the last", first.interval < second.interval && second.interval < third.interval)
+  check("passing a review counts a rep", third.reps, 3)
+}
+
+{
+  const long = applyReview({ ...emptyCard(), reps: 9, interval: 300, ease: 2.5 }, "easy", now)
+  ok("nothing is ever put off more than a year", long.interval <= 365)
+}
+
+{
+  const lapsed = applyReview({ ...emptyCard(), box: 4, reps: 5, interval: 90, status: "familiar" }, "again", now)
+  check("forgetting a long-spaced card brings it straight back", Math.round((dueAtFor(lapsed) - now) / MINUTE), 10)
+  check("forgetting it drops one box, as it always did", lapsed.box, 3)
+  check("forgetting it leaves the card familiar", lapsed.status, "familiar")
+}
+
+{
+  /* What the buttons in review promise is what the answer actually buys. */
+  const card = { ...emptyCard(), reps: 2, interval: 6, ease: 2.5, lastSeen: now }
+  check("the preview matches the answer", intervalFor(card, "good"), applyReview(card, "good", now).interval)
+  ok("the three previews differ", new Set(["hard", "good", "easy"].map((grade) => intervalFor(card, grade))).size === 3)
+}
+
+/* ---------- progress saved by an older version ---------- */
+
+{
+  const legacy = (box) => ({ box, correct: box, incorrect: 1, streak: box, lastSeen: now, status: statusForBox(box) })
+  const days = [10 / 1440, 1, 2, 4, 8, 21]
+  for (let box = 0; box <= MAX_BOX; box++) {
+    const migrated = migrateCard(legacy(box))
+    check(`box ${box} becomes the interval it had earnt`, Math.round(migrated.interval * 1440), Math.round(days[box] * 1440))
+    check(`box ${box} keeps its due date`, Math.round((dueAtFor(migrated) - now) / MINUTE), Math.round(days[box] * 1440))
+  }
+  const migrated = migrateCard(legacy(3))
+  check("a migrated card keeps its box", migrated.box, 3)
+  check("a migrated card keeps its status", migrated.status, "familiar")
+  check("a migrated card keeps the answers it was given", [migrated.correct, migrated.incorrect], [3, 1])
+  check("a migrated card starts from the standard ease", migrated.ease, START_EASE)
+  check("the reviews it passed are carried over", migrated.reps, 3)
+  check("the times it was forgotten are carried over", migrated.lapses, 1)
+
+  check("a card never answered is left unscheduled", dueAtFor(migrateCard({ ...legacy(0), lastSeen: 0 })), 0)
+  const already = graded({}, "good")
+  check("a card already on the new scheme is left alone", migrateCard(already), already)
+  ok("an older card is scheduled by its box", dueAtFor(legacy(2)) === now + 2 * DAY)
+}
+
+check("a wait under a day reads in minutes", formatInterval(10 / 1440), "10 мин")
+check("half a day reads in hours", formatInterval(0.5), "12 ч")
+check("one day reads as one day", formatInterval(1), "1 день")
+check("a wait of days reads in days", formatInterval(6), "6 дн.")
+check("a wait of weeks reads in days", formatInterval(21), "21 дн.")
+check("a long wait reads in months", formatInterval(90), "3 месяца")
+check("a year reads in months", formatInterval(365), "12 месяцев")
 
 const stateWith = (cards) => ({
   version: 1,

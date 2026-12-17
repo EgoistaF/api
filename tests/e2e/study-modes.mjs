@@ -75,6 +75,43 @@ const LOCAL = !process.env.BASE
     if (!/Следующее повторение через/.test(text)) throw new Error('next-due time not shown')
   })
 
+  await step('review asks how hard the card was, and the answer sets the interval', async () => {
+    await page.goto(BASE + '/review', { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: /Выучить \d+ новы/ }).click()
+    await page.waitForSelector('text=/Выберите перевод|Введите перевод/', { timeout: 8000 })
+
+    /* Answer it right: the three buttons are only offered for a word remembered. */
+    const prompt = (await page.locator('p.text-2xl').first().innerText()).trim()
+    const card = await page.evaluate((asked) => {
+      const state = JSON.parse(localStorage.getItem('quizmaster.state.v1'))
+      for (const set of state.sets) {
+        const term = set.terms.find((entry) => entry.term.trim() === asked)
+        if (term) return { setId: set.id, termId: term.id, definition: term.definition }
+      }
+      return null
+    }, prompt)
+    if (!card) throw new Error('the asked card is not in the library: ' + prompt)
+    await page.locator('div.grid > button').filter({ hasText: card.definition }).first().click()
+
+    await page.waitForSelector('text=Насколько было трудно?', { timeout: 8000 })
+    const banner = await page.locator('div.animate-pop-in').first().innerText()
+    for (const label of ['Трудно', 'Нормально', 'Легко']) {
+      if (!banner.includes(label)) throw new Error('no "' + label + '" button: ' + banner.replace(/\n/g, ' · '))
+    }
+    console.log('     ' + banner.replace(/\n/g, ' · '))
+
+    await page.getByRole('button', { name: /^Легко/ }).click()
+    await page.waitForTimeout(400)
+    const saved = await page.evaluate(
+      ({ setId, termId }) => JSON.parse(localStorage.getItem('quizmaster.state.v1')).progress?.[setId]?.cards?.[termId],
+      card,
+    )
+    console.log(`     interval: ${saved?.interval} d, ease: ${saved?.ease}`)
+    if (saved?.interval !== 3) throw new Error('"Легко" gave an interval of ' + saved?.interval + ' days, expected 3')
+    if (!(saved.ease > 2.5)) throw new Error('"Легко" did not raise the ease: ' + saved?.ease)
+    if (saved.correct !== 1) throw new Error('the answer was counted ' + saved.correct + ' times, expected once')
+  })
+
   await step('account page renders both tabs', async () => {
     await page.goto(BASE + '/account', { waitUntil: 'networkidle' })
     await page.getByRole('main').getByRole('heading', { name: 'Профиль' }).waitFor({ timeout: 15000 })

@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
-import type { AppState, Folder, Settings, SetProgress, StudySet, TestResult, Term } from "./types"
+import type { AppState, CardProgress, Folder, Settings, SetProgress, StudySet, TestResult, Term } from "./types"
 import { DEFAULT_SETTINGS } from "./types"
 import { createSeedState, emptyState, makeId } from "./seed"
 import { mergeStates } from "./merge"
-import { applyAnswer, cardOf, dayKey, emptyCard, emptyProgress } from "./srs"
+import { applyAnswer, applyReview, cardOf, dayKey, emptyCard, emptyProgress, migrateCard, type ReviewGrade } from "./srs"
 
 const STORAGE_KEY = "quizmaster.state.v1"
 
@@ -49,6 +49,14 @@ type Ctx = {
   /* progress */
   getProgress: (setId: string) => SetProgress
   recordAnswer: (setId: string, termId: string, correct: boolean) => void
+  /** An answer in review, with how hard it was: that is what sets the interval. */
+  recordReview: (setId: string, termId: string, grade: ReviewGrade) => void
+  /**
+   * Re-grades the answer that was just recorded, from the card as it stood
+   * before it: the answer counts the moment it is given, and saying it was
+   * hard or easy afterwards only moves the schedule, never counts twice.
+   */
+  regradeReview: (setId: string, termId: string, before: CardProgress, grade: ReviewGrade) => void
   resetProgress: (setId: string) => void
   /** Conjugation practice, keyed by "infinitive|tense". */
   recordVerbAnswer: (key: string, correct: boolean) => void
@@ -68,6 +76,23 @@ type Ctx = {
 
 const StoreContext = React.createContext<Ctx | null>(null)
 
+/** Cards saved before each one carried its own interval; see migrateCard. */
+function migrateCards(cards: Record<string, CardProgress> | undefined) {
+  const out: Record<string, CardProgress> = {}
+  for (const [id, card] of Object.entries(cards ?? {})) {
+    if (card) out[id] = migrateCard(card)
+  }
+  return out
+}
+
+function migrateProgress(progress: Record<string, SetProgress> | undefined) {
+  const out: Record<string, SetProgress> = {}
+  for (const [id, entry] of Object.entries(progress ?? {})) {
+    if (entry) out[id] = { ...entry, cards: migrateCards(entry.cards) }
+  }
+  return out
+}
+
 function migrate(parsed: unknown): AppState | null {
   if (!parsed || typeof parsed !== "object") return null
   const candidate = parsed as Partial<AppState>
@@ -85,8 +110,8 @@ function migrate(parsed: unknown): AppState | null {
       terms: (set.terms ?? []).map((term) => ({ ...term, starred: Boolean(term.starred) })),
     })),
     folders: candidate.folders ?? [],
-    progress: candidate.progress ?? {},
-    verbProgress: candidate.verbProgress ?? {},
+    progress: migrateProgress(candidate.progress),
+    verbProgress: migrateCards(candidate.verbProgress),
     recent: candidate.recent ?? [],
     settings: { ...DEFAULT_SETTINGS, ...(candidate.settings ?? {}) },
     stats: candidate.stats ?? { studyDays: [], cardsStudied: 0, sessions: 0 },
@@ -267,6 +292,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [account, syncArmed, pullAndMerge, push])
 
   const value = React.useMemo<Ctx>(() => {
+    /** One answered card, however it was graded: the progress and the day both move. */
+    const record = (setId: string, termId: string, advance: (card: CardProgress) => CardProgress) => {
+      setState((prev) => {
+        const draft: AppState = { ...prev, progress: { ...prev.progress }, stats: { ...prev.stats } }
+        const progress = { ...(draft.progress[setId] ?? emptyProgress()) }
+        progress.cards = { ...progress.cards }
+        progress.cards[termId] = advance(cardOf(progress, termId))
+        progress.lastStudied = Date.now()
+        draft.progress[setId] = progress
+        draft.stats.cardsStudied += 1
+        const today = dayKey()
+        if (!draft.stats.studyDays.includes(today)) draft.stats.studyDays = [...draft.stats.studyDays, today]
+        draft.recent = [setId, ...prev.recent.filter((id) => id !== setId)].slice(0, 12)
+        return draft
+      })
+    }
+
     const touchProgress = (draft: AppState, setId: string) => {
       if (!draft.progress[setId]) draft.progress[setId] = emptyProgress()
       return draft.progress[setId]
@@ -445,18 +487,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       getProgress: (setId) => state.progress[setId] ?? emptyProgress(),
       recordAnswer: (setId, termId, correct) => {
+        record(setId, termId, (card) => applyAnswer(card, correct))
+      },
+      recordReview: (setId, termId, grade) => {
+        record(setId, termId, (card) => applyReview(card, grade))
+      },
+      regradeReview: (setId, termId, before, grade) => {
         setState((prev) => {
-          const draft: AppState = { ...prev, progress: { ...prev.progress }, stats: { ...prev.stats } }
-          const progress = { ...(draft.progress[setId] ?? emptyProgress()) }
-          progress.cards = { ...progress.cards }
-          progress.cards[termId] = applyAnswer(cardOf(progress, termId), correct)
-          progress.lastStudied = Date.now()
-          draft.progress[setId] = progress
-          draft.stats.cardsStudied += 1
-          const today = dayKey()
-          if (!draft.stats.studyDays.includes(today)) draft.stats.studyDays = [...draft.stats.studyDays, today]
-          draft.recent = [setId, ...prev.recent.filter((id) => id !== setId)].slice(0, 12)
-          return draft
+          const progress = { ...(prev.progress[setId] ?? emptyProgress()) }
+          progress.cards = { ...progress.cards, [termId]: applyReview(before, grade) }
+          return { ...prev, progress: { ...prev.progress, [setId]: progress } }
         })
       },
       recordVerbAnswer: (key, correct) => {
