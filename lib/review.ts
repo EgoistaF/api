@@ -1,9 +1,9 @@
 import type { AppState, StudySet, Term } from "./types"
-import { splitArticle, type Article } from "./gender"
-import { cardOf, emptyProgress } from "./srs"
-import { VERBS } from "./verbs/data"
-import { personsFor } from "./verbs/conjugate"
-import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types"
+import { splitArticle, type Article } from "./gender.ts"
+import { cardOf, emptyProgress } from "./srs.ts"
+import { VERBS } from "./verbs/data.ts"
+import { personsFor } from "./verbs/conjugate.ts"
+import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types.ts"
 
 /**
  * Leitner intervals in days. A card answered correctly moves up a box and is
