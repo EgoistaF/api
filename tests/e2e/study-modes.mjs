@@ -218,6 +218,74 @@ const LOCAL = !process.env.BASE
     await old.close()
   })
 
+  await step('a screen reader is told the verdict and the next question', async () => {
+    const ctx2 = await b.newContext({ viewport: { width: 420, height: 880 } })
+    const sr = await ctx2.newPage()
+    await sr.goto(BASE, { waitUntil: 'networkidle' })
+    await sr.evaluate(() => {
+      const key = 'quizmaster.state.v1'
+      const state = JSON.parse(localStorage.getItem(key))
+      state.sets = [{
+        id: 'set_sr', title: 'QA · озвучивание', description: '', folderId: null,
+        createdAt: Date.now(), updatedAt: Date.now(), termLang: 'de-DE', defLang: 'ru-RU', author: 'you',
+        terms: [
+          { id: 's1', term: 'das Haus, Häuser', definition: 'дом', starred: false },
+          { id: 's2', term: 'der Tisch, -e', definition: 'стол', starred: false },
+        ],
+      }]
+      state.progress = {}
+      localStorage.setItem(key, JSON.stringify(state))
+    })
+    await sr.goto(BASE + '/set/set_sr/write', { waitUntil: 'networkidle' })
+    await sr.waitForSelector('text=Письмо ·')
+
+    /* Polite, never assertive: assertive cuts the question off mid-sentence. */
+    const regions = sr.locator('[role="status"][aria-live="polite"]')
+    if ((await regions.count()) < 2) throw new Error('fewer than two polite regions: ' + (await regions.count()))
+    /* Next's own route announcer is assertive and is not ours; the app's own must not be. */
+    const assertive = await sr.locator('main [aria-live="assertive"]').count()
+    if (assertive) throw new Error('an assertive region in the study area would interrupt the question')
+
+    const spoken = async () => (await regions.allInnerTexts()).map((text) => text.trim()).filter(Boolean)
+    const asked = await spoken()
+    console.log('     on arrival: ' + JSON.stringify(asked))
+    if (!asked.some((line) => /Вопрос 1 из 2/.test(line))) throw new Error('the question is not announced: ' + asked.join(' | '))
+
+    /* The region is mounted before it has anything to say. */
+    const verdictRegion = regions.first()
+    if ((await verdictRegion.innerText()).trim()) throw new Error('the verdict region is not empty before an answer')
+
+    await sr.locator('input').first().fill('нет такого слова')
+    await sr.keyboard.press('Enter')
+    await sr.waitForTimeout(400)
+    const afterWrong = await spoken()
+    console.log('     after a wrong answer: ' + JSON.stringify(afterWrong))
+    if (!afterWrong.some((line) => /^Неверно\. Правильный ответ: /.test(line))) {
+      throw new Error('the verdict is not announced: ' + afterWrong.join(' | '))
+    }
+    if (afterWrong.some((line) => /Вопрос \d/.test(line))) throw new Error('the question is repeated over the verdict')
+
+    await sr.getByRole('button', { name: /Дальше/ }).click()
+    await sr.waitForTimeout(400)
+    const afterNext = await spoken()
+    console.log('     next question: ' + JSON.stringify(afterNext))
+    if (!afterNext.some((line) => /Вопрос 2 из 2/.test(line))) throw new Error('the next question is not announced')
+
+    /* The number on an option is a keyboard hint, not part of the answer. */
+    await sr.goto(BASE + '/set/set_sr/learn', { waitUntil: 'networkidle' })
+    await sr.waitForSelector('text=Заучивание · раунд 1')
+    const choice = sr.locator('div.grid > button').first()
+    if (await choice.count()) {
+      /* The accessible name, not what is drawn: the badge is there to be seen, not read. */
+      const name = (await choice.ariaSnapshot()).replace(/\s+/g, ' ')
+      console.log('     an option reads as: ' + name.trim())
+      if (/button "\s*\d/.test(name)) throw new Error('an option is read out starting with its number: ' + name)
+      const badge = choice.locator('span').first()
+      if ((await badge.getAttribute('aria-hidden')) === null) throw new Error('the number badge is not hidden from readers')
+    }
+    await ctx2.close()
+  })
+
   await step('account page renders both tabs', async () => {
     await page.goto(BASE + '/account', { waitUntil: 'networkidle' })
     await page.getByRole('main').getByRole('heading', { name: 'Профиль' }).waitFor({ timeout: 15000 })

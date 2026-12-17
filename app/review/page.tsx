@@ -19,7 +19,7 @@ import { cardOf, DIRECTION_LABELS, intervalFor, streakFromDays, type ReviewGrade
 import { gradeAnswer, isPassingGrade, pickRandom, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
-import { ChoiceGrid, VerdictBanner, WrittenInput, type GradeOption, type Verdict } from "@/components/answer-ui"
+import { ChoiceGrid, LiveStatus, VerdictBanner, WrittenInput, type GradeOption, type Verdict } from "@/components/answer-ui"
 import { VerbQuestion } from "@/components/verb-question"
 import { GenderTerm } from "@/components/gender-term"
 import { Confetti } from "@/components/confetti"
@@ -351,6 +351,13 @@ export default function ReviewPage() {
                 lang={asked!.answerLang}
               />
             )}
+            <LiveStatus
+              message={
+                verdict === "idle"
+                  ? `Вопрос ${index + 1} из ${queue!.length}. ${DIRECTION_LABELS[currentCard!.direction]}. ${asked!.prompt}`
+                  : ""
+              }
+            />
             <VerdictBanner
               verdict={verdict}
               correctAnswer={asked!.answer}

@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
 import { gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
+import { LiveStatus } from "@/components/answer-ui"
 import { StudyShell } from "@/components/study-shell"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
@@ -258,6 +259,8 @@ export default function TestPage() {
       progress={isResult ? 100 : undefined}
     >
       {isResult && <Confetti active={percent >= 80} />}
+      {/* The whole test is graded at once, so the result is what has to be said. */}
+      <LiveStatus message={isResult ? `Тест проверен. Верно ${correctCount} из ${totalQuestions}, ${percent} процентов.` : ""} />
       <div className="mx-auto max-w-2xl px-4 py-8">
         {isResult && (
           <div className="mb-8 rounded-2xl border-2 bg-card p-6 text-center">

@@ -11,6 +11,23 @@ import { cn } from "@/lib/utils"
 
 export type Verdict = "idle" | GradeResult
 
+/**
+ * A polite live region, for everything that happens without the focus moving:
+ * the verdict on an answer, and the next question taking the place of the one
+ * just answered. Polite, never assertive — assertive cuts the question off
+ * mid-sentence, which is worse than saying nothing.
+ *
+ * It is mounted whether or not it has anything to say: a region that appears
+ * together with its text is not reliably read out.
+ */
+export function LiveStatus({ message }: { message: string }) {
+  return (
+    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {message}
+    </div>
+  )
+}
+
 export type Choice = { id: string; label: string }
 
 export function ChoiceGrid({
@@ -49,7 +66,11 @@ export function ChoiceGrid({
               disabled && !reveal && "opacity-50",
             )}
           >
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-xs font-bold text-secondary-foreground">
+            {/* The number is the keyboard shortcut, not part of the answer. */}
+            <span
+              aria-hidden
+              className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-xs font-bold text-secondary-foreground"
+            >
               {position + 1}
             </span>
             <span className="min-w-0 flex-1 break-words">
@@ -102,6 +123,7 @@ export function WrittenInput({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
+          aria-label={placeholder}
           disabled={verdict !== "idle"}
           autoComplete="off"
           autoCapitalize="off"
@@ -145,6 +167,25 @@ const VERDICT_TITLES: Record<Exclude<Verdict, "idle">, string> = {
   wrong: "Правильный ответ:",
 }
 
+/**
+ * The same verdict as a sentence. On screen "Правильный ответ:" is a heading
+ * above the answer; read out it has to say first of all that the answer was
+ * wrong.
+ */
+const VERDICT_SPOKEN: Record<Exclude<Verdict, "idle">, string> = {
+  correct: "Верно!",
+  typo: "Почти — опечатка.",
+  "missing-article": "Почти — пропущен артикль.",
+  "wrong-article": "Неверный артикль.",
+  wrong: "Неверно.",
+}
+
+export function verdictMessage(verdict: Verdict, correctAnswer: string) {
+  if (verdict === "idle") return ""
+  if (verdict === "correct") return VERDICT_SPOKEN.correct
+  return `${VERDICT_SPOKEN[verdict]} Правильный ответ: ${correctAnswer}`
+}
+
 /** One button of the "how hard was it" row, with the wait it would buy. */
 export type GradeOption = { grade: ReviewGrade; label: string; caption: string }
 
@@ -155,6 +196,7 @@ export function VerdictBanner({
   lang,
   grades,
   onGrade,
+  visible = true,
 }: {
   verdict: Verdict
   correctAnswer: string
@@ -167,8 +209,45 @@ export function VerdictBanner({
    */
   grades?: GradeOption[]
   onGrade?: (grade: ReviewGrade) => void
+  /**
+   * Whether the banner is drawn. Off, the verdict is still read out: a mode
+   * that moves straight on after a right answer still has to say so.
+   */
+  visible?: boolean
 }) {
-  if (verdict === "idle") return null
+  return (
+    <>
+      {/* Mounted with nothing to say, so the verdict is read out when it comes. */}
+      <LiveStatus message={verdictMessage(verdict, correctAnswer)} />
+      {verdict !== "idle" && visible && (
+        <Banner
+          verdict={verdict}
+          correctAnswer={correctAnswer}
+          onNext={onNext}
+          lang={lang}
+          grades={grades}
+          onGrade={onGrade}
+        />
+      )}
+    </>
+  )
+}
+
+function Banner({
+  verdict,
+  correctAnswer,
+  onNext,
+  lang,
+  grades,
+  onGrade,
+}: {
+  verdict: Exclude<Verdict, "idle">
+  correctAnswer: string
+  onNext: () => void
+  lang?: string | null
+  grades?: GradeOption[]
+  onGrade?: (grade: ReviewGrade) => void
+}) {
   const remembered = verdict !== "wrong" && verdict !== "wrong-article"
   const asking = remembered && grades?.length && onGrade
   return (

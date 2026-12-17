@@ -13,7 +13,7 @@ import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
-import { VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
+import { LiveStatus, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -182,6 +182,10 @@ export default function SpellPage() {
             }}
           />
           <VerdictBanner verdict={verdict} correctAnswer={current.term} onNext={next} lang={set.termLang} />
+          {/* Dictation is listened to, so the only clue a new word started is this. */}
+          <LiveStatus
+            message={verdict === "idle" ? `Слово ${index + 1} из ${queue.length}. Подсказка: ${current.definition}` : ""}
+          />
         </div>
 
         <div className="mt-6 flex justify-center gap-6 text-sm font-bold text-muted-foreground">

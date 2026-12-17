@@ -14,7 +14,7 @@ import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
-import { ChoiceGrid, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
+import { ChoiceGrid, LiveStatus, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -358,9 +358,15 @@ export default function LearnPage() {
           )}
         </div>
 
-        {(question.kind === "written" || verdict === "wrong") && (
-          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={goNext} lang={answerLang} />
-        )}
+        {/* A right answer to a choice question moves on by itself — and still says so. */}
+        <VerdictBanner
+          verdict={verdict}
+          correctAnswer={expected}
+          onNext={goNext}
+          lang={answerLang}
+          visible={question.kind === "written" || verdict === "wrong"}
+        />
+        <LiveStatus message={verdict === "idle" ? `Вопрос ${roundIndex + 1} из ${queue.length}. ${prompt}` : ""} />
       </div>
     </StudyShell>
   )
