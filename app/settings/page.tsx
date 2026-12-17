@@ -109,6 +109,12 @@ export default function SettingsPage() {
             onCheckedChange={(checked) => updateSettings({ accentInsensitive: checked })}
           />
         </Row>
+        <Row label="Требовать артикль" hint="der/die/das — часть слова: «der Haus» не засчитывается">
+          <Switch
+            checked={state.settings.requireArticle}
+            onCheckedChange={(checked) => updateSettings({ requireArticle: checked })}
+          />
+        </Row>
         <Row label="Тип вопросов в «Заучивании»" hint="Смешанный режим подбирает тип под ваш уровень" wide>
           <Select value={state.settings.learnMode} onValueChange={(value) => updateSettings({ learnMode: value as "mixed" | "choice" | "written" })}>
             <SelectTrigger className="w-full sm:w-[13rem]">

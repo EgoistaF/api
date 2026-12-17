@@ -7,7 +7,7 @@ import { Check, RotateCcw, Trophy, X } from "lucide-react"
 import { toast } from "sonner"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
-import { gradeAnswer, pickRandom, shuffle } from "@/lib/text"
+import { gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
 import { StudyShell } from "@/components/study-shell"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
@@ -162,8 +162,8 @@ export default function TestPage() {
       const given = answers[question.id] ?? ""
       let ok = false
       if (question.type === "written") {
-        const verdict = gradeAnswer(given, question.answer, state.settings.accentInsensitive)
-        ok = verdict === "correct" || verdict === "typo"
+        const verdict = gradeAnswer(given, question.answer, state.settings.accentInsensitive, state.settings.requireArticle)
+        ok = isPassingGrade(verdict)
       } else if (question.type === "choice") {
         ok = given === question.answer
       } else {

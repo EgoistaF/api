@@ -7,7 +7,7 @@ import { ArrowRight, Settings2, Sparkles, Star, Trophy, Volume2 } from "lucide-r
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
 import { buildLearnRound, cardOf, masteryFor, MAX_BOX } from "@/lib/srs"
-import { answerHint, gradeAnswer, pickRandom, shuffle } from "@/lib/text"
+import { answerHint, gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
 import { GenderTerm } from "@/components/gender-term"
@@ -118,8 +118,8 @@ export default function LearnPage() {
   function submitWritten() {
     if (!question || verdict !== "idle") return
     const expected = askTermFirst ? question.term.definition : question.term.term
-    const result = gradeAnswer(input, expected, state.settings.accentInsensitive)
-    const correct = result === "correct" || result === "typo"
+    const result = gradeAnswer(input, expected, state.settings.accentInsensitive, state.settings.requireArticle)
+    const correct = isPassingGrade(result)
     setVerdict(result)
     advance(correct)
   }

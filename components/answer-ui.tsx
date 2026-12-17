@@ -5,9 +5,10 @@ import { Check, CornerDownLeft, Lightbulb, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { GenderTerm } from "@/components/gender-term"
+import type { GradeResult } from "@/lib/text"
 import { cn } from "@/lib/utils"
 
-export type Verdict = "idle" | "correct" | "typo" | "wrong"
+export type Verdict = "idle" | GradeResult
 
 export type Choice = { id: string; label: string }
 
@@ -107,8 +108,8 @@ export function WrittenInput({
           className={cn(
             "h-14 rounded-xl border-2 pr-28 text-base font-semibold",
             verdict === "correct" && "border-chart-2 bg-chart-2/10",
-            verdict === "typo" && "border-accent bg-accent/10",
-            verdict === "wrong" && "border-destructive bg-destructive/10 animate-shake",
+            (verdict === "typo" || verdict === "missing-article") && "border-accent bg-accent/10",
+            (verdict === "wrong" || verdict === "wrong-article") && "border-destructive bg-destructive/10 animate-shake",
           )}
         />
         {verdict === "idle" && (
@@ -134,6 +135,15 @@ export function WrittenInput({
   )
 }
 
+/** What each verdict is called, so a learner reads what exactly went wrong. */
+const VERDICT_TITLES: Record<Exclude<Verdict, "idle">, string> = {
+  correct: "Верно!",
+  typo: "Почти — опечатка",
+  "missing-article": "Почти — пропущен артикль",
+  "wrong-article": "Неверный артикль",
+  wrong: "Правильный ответ:",
+}
+
 export function VerdictBanner({
   verdict,
   correctAnswer,
@@ -152,14 +162,12 @@ export function VerdictBanner({
       className={cn(
         "animate-pop-in mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 p-4",
         verdict === "correct" && "border-chart-2 bg-chart-2/10",
-        verdict === "typo" && "border-accent bg-accent/10",
-        verdict === "wrong" && "border-destructive bg-destructive/10",
+        (verdict === "typo" || verdict === "missing-article") && "border-accent bg-accent/10",
+        (verdict === "wrong" || verdict === "wrong-article") && "border-destructive bg-destructive/10",
       )}
     >
       <div className="min-w-0">
-        <p className="font-extrabold">
-          {verdict === "correct" ? "Верно!" : verdict === "typo" ? "Почти — опечатка" : "Правильный ответ:"}
-        </p>
+        <p className="font-extrabold">{VERDICT_TITLES[verdict]}</p>
         {verdict !== "correct" && (
           <p className="mt-0.5 break-words font-semibold">
             <GenderTerm text={correctAnswer} lang={lang} />

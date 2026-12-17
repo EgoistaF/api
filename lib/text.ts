@@ -1,3 +1,5 @@
+import { splitArticle, type Article } from "./gender.ts"
+
 /** Punctuation and placeholder marks that never change the meaning of an answer. */
 const PUNCT = /[.,/#!$%^&*;:{}=\-_`~()[\]"'?¿¡«»„“”’‘‚…–—·|]/g
 
@@ -46,7 +48,17 @@ export function editDistance(a: string, b: string) {
   return prev[b.length]
 }
 
-export type GradeResult = "correct" | "typo" | "wrong"
+/**
+ * "missing-article" and "wrong-article" are only reached for German nouns
+ * graded with the article required. A missing article still counts as
+ * knowing the word; a wrong one does not, because the gender is part of it.
+ */
+export type GradeResult = "correct" | "typo" | "missing-article" | "wrong-article" | "wrong"
+
+/** Whether a verdict still counts as knowing the card. */
+export function isPassingGrade(result: GradeResult) {
+  return result === "correct" || result === "typo" || result === "missing-article"
+}
 
 /** Splits an answer into the alternatives it offers: "a / b", "a, b", "a или b". */
 const ALT_SPLIT = /[,;/]|\sили\s|\sor\s/gi
@@ -85,16 +97,85 @@ function partsKey(value: string, accentInsensitive: boolean) {
   return parts.length > 1 ? parts.slice().sort().join("|") : ""
 }
 
+/** One accepted spelling, with its German article kept apart from the noun. */
+type ArticleVariant = { article: Article | null; core: string }
+
+/**
+ * Every accepted spelling, with a leading der/die/das held separately
+ * instead of being normalised away.
+ */
+function expectedArticleVariants(expected: string, accentInsensitive: boolean) {
+  const variants: ArticleVariant[] = []
+  const seen = new Set<string>()
+  const push = (raw: string) => {
+    const split = splitArticle(raw)
+    const article = split?.article ?? null
+    const core = normalizeAnswer(split ? split.rest : raw, accentInsensitive)
+    if (!core) return
+    const key = `${article ?? ""}|${core}`
+    if (seen.has(key)) return
+    seen.add(key)
+    variants.push({ article, core })
+  }
+  push(expected)
+  push(stripHints(expected))
+  for (const part of expected.split(ALT_SPLIT)) {
+    push(part)
+    push(stripHints(part))
+  }
+  return variants
+}
+
+/**
+ * Grades a German noun whose expected answer writes its article.
+ *
+ * The article is graded with the noun: "der Haus" for "das Haus" is a wrong
+ * answer, not a right one with a detail missing. Leaving the article out
+ * altogether is its own, softer verdict — the noun was recalled, the gender
+ * simply was not written down.
+ */
+function gradeWithArticle(input: string, variants: ArticleVariant[], accentInsensitive: boolean): GradeResult {
+  const split = splitArticle(input)
+  const givenArticle = split?.article ?? null
+  const given = normalizeAnswer(split ? split.rest : input, accentInsensitive)
+  if (!given) return "wrong"
+
+  let missing = false
+  let mismatched = false
+  for (const variant of variants) {
+    const tolerance = variant.core.length <= 4 ? 0 : variant.core.length <= 8 ? 1 : 2
+    const exact = given === variant.core
+    const near = !exact && tolerance > 0 && editDistance(given, variant.core) <= tolerance
+    if (!exact && !near) continue
+    /* A variant that writes no article — a plural form, say — asks for none. */
+    if (variant.article === null || variant.article === givenArticle) return exact ? "correct" : "typo"
+    if (givenArticle === null) missing = true
+    else mismatched = true
+  }
+  if (missing) return "missing-article"
+  if (mismatched) return "wrong-article"
+  return "wrong"
+}
+
 /**
  * Grades a typed answer.
  *
  * Counts as correct: the whole answer as written, any single alternative,
  * the alternatives in any order, and the answer without bracketed hints.
  * Counts as a typo: one or two characters away from any of those.
+ *
+ * With `requireArticle`, a German noun whose answer writes der/die/das is
+ * graded together with its article; every other language keeps the lenient
+ * rule, where a leading article is optional.
  */
-export function gradeAnswer(input: string, expected: string, accentInsensitive = true): GradeResult {
+export function gradeAnswer(input: string, expected: string, accentInsensitive = true, requireArticle = true): GradeResult {
   const given = normalizeAnswer(input, accentInsensitive)
   if (!given) return "wrong"
+
+  if (requireArticle) {
+    const strict = expectedArticleVariants(expected, accentInsensitive)
+    if (strict.some((variant) => variant.article)) return gradeWithArticle(input, strict, accentInsensitive)
+  }
 
   const variants = expectedVariants(expected, accentInsensitive)
   if (!variants.length) return "wrong"

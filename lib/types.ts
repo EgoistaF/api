@@ -59,6 +59,8 @@ export type Settings = {
   soundEffects: boolean
   learnMode: "mixed" | "written" | "choice"
   accentInsensitive: boolean
+  /** Grade der/die/das together with the noun, so a wrong article is a wrong answer. */
+  requireArticle: boolean
   autoplayDelay: number
   /** The first-visit walk-through has been shown (or skipped). */
   tourSeen: boolean
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   soundEffects: true,
   learnMode: "mixed",
   accentInsensitive: true,
+  requireArticle: true,
   autoplayDelay: 4,
   tourSeen: false,
 }

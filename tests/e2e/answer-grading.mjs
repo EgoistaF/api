@@ -43,10 +43,44 @@ const CARDS = [
   const answerAndRead = async (text) => {
     await page.locator('input').first().fill(text)
     await page.keyboard.press('Enter')
-    await page.waitForSelector('text=/Верно!|Почти — опечатка|Правильный ответ:/', { timeout: 6000 })
+    await page.waitForSelector('text=/Верно!|Почти — опечатка|Почти — пропущен артикль|Неверный артикль|Правильный ответ:/', { timeout: 6000 })
     const banner = await page.locator('div.animate-pop-in').first().innerText()
-    const verdict = /Верно!/.test(banner) ? 'correct' : /Почти/.test(banner) ? 'typo' : 'wrong'
+    const verdict = /Верно!/.test(banner)
+      ? 'correct'
+      : /пропущен артикль/.test(banner)
+        ? 'missing-article'
+        : /Неверный артикль/.test(banner)
+          ? 'wrong-article'
+          : /Почти/.test(banner)
+            ? 'typo'
+            : 'wrong'
     return verdict
+  }
+
+  /* A one-card set whose answer is a German noun, so the article is graded. */
+  const seedArticleSet = async () => {
+    await page.evaluate(() => {
+      const key = 'quizmaster.state.v1'
+      const state = JSON.parse(localStorage.getItem(key))
+      state.sets = state.sets.filter((set) => set.id !== 'set_qa_article')
+      state.sets.unshift({
+        id: 'set_qa_article',
+        title: 'QA · артикли',
+        description: '',
+        folderId: null,
+        createdAt: Date.now(), updatedAt: Date.now(),
+        termLang: 'ru-RU', defLang: 'de-DE', author: 'you',
+        terms: [{ id: 't_qa_article', term: 'дом', definition: 'das Haus, Häuser', starred: false }],
+      })
+      localStorage.setItem(key, JSON.stringify(state))
+    })
+  }
+
+  /* Each answer starts a fresh round: the set holds a single card. */
+  const gradeArticleAnswer = async (text) => {
+    await page.goto(BASE + '/set/set_qa_article/write', { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=Письмо ·')
+    return answerAndRead(text)
   }
 
   const prompts = new Map(CARDS)
@@ -120,6 +154,43 @@ const CARDS = [
   await step('a plainly wrong answer is still wrong', async () => {
     const verdict = await answerAndRead('собака')
     if (verdict !== 'wrong') throw new Error('graded ' + verdict)
+  })
+
+  await step('a wrong article is a wrong answer, a missing one only "почти"', async () => {
+    await seedArticleSet()
+    const cases = [
+      ['das Haus', 'correct'],
+      ['der Haus', 'wrong-article'],
+      ['Haus', 'missing-article'],
+      ['Häuser', 'correct'],
+      ['собака', 'wrong'],
+    ]
+    for (const [answer, want] of cases) {
+      const got = await gradeArticleAnswer(answer)
+      if (got !== want) throw new Error(`"${answer}" graded ${got}, expected ${want}`)
+      note(`${answer} -> ${got}`)
+    }
+    await page.screenshot({ path: ARTIFACTS + '/ans-article.png' })
+  })
+
+  await step('turning "Требовать артикль" off accepts any article again', async () => {
+    await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
+    const row = page.locator('text=Требовать артикль')
+    if (!(await row.count())) throw new Error('the setting is missing from /settings')
+    await page.evaluate(() => {
+      const key = 'quizmaster.state.v1'
+      const state = JSON.parse(localStorage.getItem(key))
+      state.settings.requireArticle = false
+      localStorage.setItem(key, JSON.stringify(state))
+    })
+    const got = await gradeArticleAnswer('der Haus')
+    if (got !== 'correct') throw new Error('graded ' + got + ' with the setting off')
+    await page.evaluate(() => {
+      const key = 'quizmaster.state.v1'
+      const state = JSON.parse(localStorage.getItem(key))
+      state.settings.requireArticle = true
+      localStorage.setItem(key, JSON.stringify(state))
+    })
   })
 
   console.log('\nerrors: ' + errs.length)

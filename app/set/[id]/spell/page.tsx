@@ -76,9 +76,9 @@ export default function SpellPage() {
 
   function submit() {
     if (!current || !set || verdict !== "idle") return
-    const result = gradeAnswer(input, current.term, state.settings.accentInsensitive)
+    const result = gradeAnswer(input, current.term, state.settings.accentInsensitive, state.settings.requireArticle)
     const correct = result === "correct"
-    setVerdict(correct ? "correct" : result === "typo" ? "typo" : "wrong")
+    setVerdict(result)
     recordAnswer(set.id, current.id, correct)
     setStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) setMissed((prev) => [...prev, current])

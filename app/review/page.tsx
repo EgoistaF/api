@@ -15,7 +15,7 @@ import {
   type DueVerb,
 } from "@/lib/review"
 import { streakFromDays } from "@/lib/srs"
-import { gradeAnswer, pickRandom, plural, shuffle } from "@/lib/text"
+import { gradeAnswer, isPassingGrade, pickRandom, plural, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import type { Person } from "@/lib/verbs/types"
 import { ChoiceGrid, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
@@ -267,9 +267,14 @@ export default function ReviewPage() {
                 onChange={setInput}
                 onSubmit={() => {
                   if (verdict !== "idle") return
-                  const result = gradeAnswer(input, currentCard!.term.definition, state.settings.accentInsensitive)
+                  const result = gradeAnswer(
+                    input,
+                    currentCard!.term.definition,
+                    state.settings.accentInsensitive,
+                    state.settings.requireArticle,
+                  )
                   setVerdict(result)
-                  const correct = result !== "wrong"
+                  const correct = isPassingGrade(result)
                   recordAnswer(currentCard!.set.id, currentCard!.term.id, correct)
                   score(correct)
                 }}

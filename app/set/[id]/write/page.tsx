@@ -6,7 +6,7 @@ import { useParams } from "next/navigation"
 import { RotateCcw, Settings2, Star, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
-import { answerHint, gradeAnswer, shuffle } from "@/lib/text"
+import { answerHint, gradeAnswer, isPassingGrade, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
 import { GenderTerm } from "@/components/gender-term"
@@ -73,8 +73,8 @@ export default function WritePage() {
   function submit() {
     if (!current || verdict !== "idle" || !set) return
     const expected = askTermFirst ? current.definition : current.term
-    const result = gradeAnswer(input, expected, state.settings.accentInsensitive)
-    const correct = result === "correct" || result === "typo"
+    const result = gradeAnswer(input, expected, state.settings.accentInsensitive, state.settings.requireArticle)
+    const correct = isPassingGrade(result)
     setVerdict(result)
     recordAnswer(set.id, current.id, correct)
     setStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
