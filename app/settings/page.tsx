@@ -35,10 +35,16 @@ export default function SettingsPage() {
   const fileRef = React.useRef<HTMLInputElement>(null)
   const [ai, setAi] = React.useState<AiSettings>({ apiKey: "", model: DEFAULT_MODEL })
   const [serverKey, setServerKey] = React.useState(false)
+  const [quota, setQuota] = React.useState<{ limit: number; remaining: number } | null>(null)
 
   React.useEffect(() => {
     setAi(loadAiSettings())
-    fetchAiStatus().then((status) => setServerKey(status.serverKey))
+    fetchAiStatus().then((status) => {
+      setServerKey(status.serverKey)
+      if (typeof status.limit === "number" && typeof status.remaining === "number") {
+        setQuota({ limit: status.limit, remaining: status.remaining })
+      }
+    })
   }, [])
 
   function changeAi(patch: Partial<AiSettings>) {
@@ -172,6 +178,12 @@ export default function SettingsPage() {
               : "Ключ хранится только в этом браузере, не попадает в резервную копию и не синхронизируется."}{" "}
             Взять его можно на console.anthropic.com, запросы оплачиваются по тарифам Anthropic.
           </p>
+          {quota && (
+            <p className="text-xs font-bold text-muted-foreground">
+              Ключом сервера сегодня осталось: {quota.remaining} из {quota.limit} распознаваний. Свой ключ — без
+              лимита.
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">

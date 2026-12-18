@@ -130,15 +130,28 @@ export function saveAiSettings(settings: AiSettings) {
   }
 }
 
-export type AiStatus = { configured: boolean; serverKey: boolean }
+export type AiStatus = {
+  configured: boolean
+  serverKey: boolean
+  /** The server key's daily allowance, when there is one to report. */
+  limit?: number
+  used?: number
+  remaining?: number
+}
 
 /** Whether the server holds a key of its own, so the page can say as much. */
 export async function fetchAiStatus(): Promise<AiStatus> {
   try {
     const response = await fetch("/api/ai-import")
     if (!response.ok) return { configured: false, serverKey: false }
-    const data = (await response.json()) as { serverKey?: boolean }
-    return { configured: Boolean(data.serverKey), serverKey: Boolean(data.serverKey) }
+    const data = (await response.json()) as { serverKey?: boolean; limit?: number; used?: number; remaining?: number }
+    return {
+      configured: Boolean(data.serverKey),
+      serverKey: Boolean(data.serverKey),
+      limit: typeof data.limit === "number" ? data.limit : undefined,
+      used: typeof data.used === "number" ? data.used : undefined,
+      remaining: typeof data.remaining === "number" ? data.remaining : undefined,
+    }
   } catch {
     return { configured: false, serverKey: false }
   }
