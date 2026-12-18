@@ -31,6 +31,7 @@ import { speak } from "@/lib/speech"
 import { cardsMissingArticle, isGermanLang } from "@/lib/gender"
 import { Flashcard } from "@/components/flashcard"
 import { GenderLegend, GenderTerm } from "@/components/gender-term"
+import { ExportDialog } from "@/components/export-dialog"
 import { NotFoundSet } from "@/components/not-found-set"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -155,23 +156,15 @@ export default function SetPage() {
             <Copy className="size-4" />
             Копия
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="font-bold"
-            onClick={async () => {
-              const text = set.terms.map((term) => `${term.term} - ${term.definition}`).join("\n")
-              try {
-                await navigator.clipboard.writeText(text)
-                toast.success("Список скопирован в буфер обмена")
-              } catch {
-                toast.error("Браузер не дал доступ к буферу обмена")
-              }
-            }}
-          >
-            <Share2 className="size-4" />
-            Экспорт
-          </Button>
+          <ExportDialog
+            sets={[set]}
+            trigger={
+              <Button variant="outline" size="sm" className="font-bold">
+                <Share2 className="size-4" />
+                Экспорт
+              </Button>
+            }
+          />
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="outline" size="sm" className="font-bold text-destructive hover:text-destructive">

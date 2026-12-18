@@ -202,21 +202,106 @@ export function answerHint(expected: string): string | null {
 
 export type ParsedPair = { term: string; definition: string }
 
-export function parseBulkImport(raw: string, rowSep: "newline" | "semicolon", colSep: "tab" | "comma" | "dash" | "custom", custom = ""): ParsedPair[] {
-  const rowDelim = rowSep === "newline" ? /\r?\n/ : /;/
-  const colDelim =
-    colSep === "tab" ? /\t/ : colSep === "comma" ? /,/ : colSep === "dash" ? /\s[-–—]\s|\t/ : new RegExp(escapeRegExp(custom || "\t"))
-  return raw
-    .split(rowDelim)
-    .map((row) => row.trim())
-    .filter(Boolean)
+/** The column names the app's own export writes, so a pasted file loses them. */
+const HEADER_WORDS = ["термин", "перевод", "модуль", "term", "definition", "set"]
+
+export function parseBulkImport(
+  raw: string,
+  rowSep: "newline" | "semicolon",
+  colSep: "tab" | "comma" | "dash" | "custom",
+  custom = "",
+  /** Columns to keep. 2 drops a third one holding a tag or a module name. */
+  columns = Infinity,
+): ParsedPair[] {
+  /* A spreadsheet writes UTF-8 with a byte-order mark; it is not part of the word. */
+  const text = raw.replace(/^\ufeff/, "")
+  const rows = splitRows(text, rowSep, colSep, custom)
+  const pairs = rows
     .map((row) => {
-      const parts = row.split(colDelim)
-      const term = (parts.shift() ?? "").trim()
-      const definition = parts.join(" ").trim()
+      const cells = Number.isFinite(columns) ? row.slice(0, Math.max(2, columns)) : row
+      const term = (cells.shift() ?? "").trim()
+      /* Anything past the second column joins the definition, as it always has. */
+      const definition = cells.join(" ").trim()
       return { term, definition }
     })
     .filter((pair) => pair.term || pair.definition)
+  return pairs.length && isHeaderRow(pairs[0]) ? pairs.slice(1) : pairs
+}
+
+function isHeaderRow(pair: ParsedPair): boolean {
+  const term = pair.term.toLowerCase()
+  const definition = pair.definition.toLowerCase().split(/\s+/)[0] ?? ""
+  return HEADER_WORDS.includes(term) && HEADER_WORDS.includes(definition)
+}
+
+/**
+ * The rows, each already split into cells.
+ *
+ * A single-character delimiter is scanned rather than split on, so that a
+ * quoted field keeps the commas, quotes and line breaks inside it — which is
+ * how a spreadsheet writes it, and how this app's own export does. The dash
+ * form has no quoting to speak of and is split as it always was.
+ */
+function splitRows(text: string, rowSep: "newline" | "semicolon", colSep: "tab" | "comma" | "dash" | "custom", custom: string): string[][] {
+  const column = colSep === "tab" ? "\t" : colSep === "comma" ? "," : colSep === "custom" ? custom || "\t" : ""
+  if (!column || column.length !== 1) {
+    const rowDelim = rowSep === "newline" ? /\r?\n/ : /;/
+    const colDelim = colSep === "dash" ? /\s[-–—]\s|\t/ : new RegExp(escapeRegExp(column || "\t"))
+    return text
+      .split(rowDelim)
+      .map((row) => row.trim())
+      .filter(Boolean)
+      .map((row) => row.split(colDelim))
+  }
+
+  const rows: string[][] = []
+  let cells: string[] = []
+  let cell = ""
+  let quoted = false
+  let fresh = true /* at the start of a cell, where a quote opens a quoted field */
+
+  const endCell = () => {
+    cells.push(cell)
+    cell = ""
+    fresh = true
+  }
+  const endRow = () => {
+    endCell()
+    if (cells.some((value) => value.trim())) rows.push(cells.map((value) => value.trim()))
+    cells = []
+  }
+
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at]
+    if (quoted) {
+      if (char === '"') {
+        if (text[at + 1] === '"') {
+          cell += '"'
+          at += 1
+        } else quoted = false
+      } else cell += char
+      continue
+    }
+    if (char === '"' && fresh) {
+      quoted = true
+      fresh = false
+      continue
+    }
+    if (char === column) {
+      endCell()
+      continue
+    }
+    if (rowSep === "newline" ? char === "\n" : char === ";") {
+      /* \r\n: the carriage return belongs to the line break, not to the word. */
+      if (cell.endsWith("\r")) cell = cell.slice(0, -1)
+      endRow()
+      continue
+    }
+    cell += char
+    fresh = false
+  }
+  if (cell || cells.length) endRow()
+  return rows
 }
 
 function escapeRegExp(value: string) {
@@ -272,4 +357,34 @@ export function relativeDate(timestamp: number) {
     return `${value} ${plural(value, "день", "дня", "дней")} назад`
   }
   return new Date(timestamp).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" })
+}
+
+/**
+ * What a file picked for import looks like: which separator it uses, and the
+ * text with the lines Anki puts at the top taken off.
+ *
+ * Guessing beats asking here — a learner who has just exported a file knows it
+ * holds their words, not whether it is comma- or tab-separated.
+ */
+export function sniffImport(raw: string): {
+  text: string
+  colSep: "tab" | "comma" | "dash"
+  rowSep: "newline"
+  /** 2 when the file says its third column is a tag or a module, else Infinity. */
+  columns: number
+} {
+  const text = raw
+    .replace(/^\ufeff/, "")
+    .split(/\r?\n/)
+    /* Anki's own header lines: "#separator:tab", "#tags column:3". */
+    .filter((line) => !/^#[a-z]+[a-z ]*:/i.test(line))
+    .join("\n")
+    .trim()
+  const line = text.split(/\r?\n/).find((row) => row.trim()) ?? ""
+  const colSep = line.includes("\t") ? "tab" : line.includes(",") ? "comma" : "dash"
+  /* Anki says so outright; this app's own table says so in its header. */
+  const declaresTags = /^#tags column:\s*\d+/im.test(raw)
+  const separator = colSep === "tab" ? "\t" : ","
+  const named = line.split(separator).length > 2 && /(модуль|set)"?$/i.test(line.trim())
+  return { text, colSep, rowSep: "newline", columns: declaresTags || named ? 2 : Infinity }
 }

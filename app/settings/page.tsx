@@ -2,11 +2,12 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { Download, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react"
+import { Download, RefreshCw, Sparkles, Table, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { useStore } from "@/lib/store"
 import { plural } from "@/lib/text"
 import { AI_MODELS, DEFAULT_MODEL, fetchAiStatus, loadAiSettings, saveAiSettings, type AiSettings } from "@/lib/ai"
+import { ExportDialog } from "@/components/export-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -196,13 +197,24 @@ export default function SettingsPage() {
       <section id="import" className="mt-6 space-y-4 rounded-xl border bg-card p-5 scroll-mt-20">
         <h2 className="display-type font-extrabold">Данные</h2>
         <p className="text-sm text-muted-foreground">
-          Сохраните копию, чтобы перенести модули на другое устройство или в другой браузер.
+          Сохраните копию, чтобы перенести модули на другое устройство или в другой браузер. Таблицей — чтобы унести
+          карточки в Excel, Google Таблицы или Anki.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={download} className="rounded-full font-bold">
             <Download className="size-4" />
             Скачать копию (JSON)
           </Button>
+          <ExportDialog
+            sets={state.sets}
+            description={`Вся библиотека: ${state.sets.length} ${plural(state.sets.length, "модуль", "модуля", "модулей")}, одной таблицей с колонкой «Модуль». Чтобы перенести приложение целиком — с прогрессом и папками — берите копию JSON.`}
+            trigger={
+              <Button variant="outline" className="rounded-full font-bold" disabled={!state.sets.length}>
+                <Table className="size-4" />
+                Таблицей (CSV, TSV, Anki)
+              </Button>
+            }
+          />
           <Button variant="outline" onClick={() => fileRef.current?.click()} className="rounded-full font-bold">
             <Upload className="size-4" />
             Загрузить из файла
