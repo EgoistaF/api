@@ -2,13 +2,16 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Check, RotateCcw, Trophy, X } from "lucide-react"
 import { toast } from "sonner"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
-import { gradeAnswer, pickRandom, shuffle } from "@/lib/text"
+import { isTypingTarget, useHotkeys } from "@/lib/hotkeys"
+import { gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
+import { LiveStatus } from "@/components/answer-ui"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
@@ -37,8 +40,15 @@ const TYPE_LABELS: Record<QType, string> = {
   matching: "Соотнесение",
 }
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["1", "…", "4"], label: "Выбрать вариант в вопросе, где стоит курсор" },
+  { keys: ["Enter"], label: "Перейти к следующему вопросу" },
+  { keys: ["Ctrl", "Enter"], label: "Проверить ответы" },
+]
+
 export default function TestPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, recordTest, updateSettings } = useStore()
   const set = useSet(params.id)
 
@@ -67,6 +77,53 @@ export default function TestPage() {
     if (!pool.length) return
     setCount((value) => Math.min(Math.max(1, value), pool.length))
   }, [pool.length])
+
+  /**
+   * The whole test is one long form, so a bare Enter cannot mean "check": it
+   * would grade the test from the first answer typed. It moves on to the next
+   * question instead, and the combination grades.
+   */
+  useHotkeys(
+    {
+      "ctrl+enter": () => {
+        if (phase === "test") gradeAll()
+      },
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready,
+  )
+
+  /** Enter in a written answer goes to the next question, not out of the form. */
+  function focusNextQuestion(from: HTMLElement) {
+    const card = from.closest("[data-question]")
+    let sibling = card?.nextElementSibling
+    while (sibling) {
+      const target = sibling.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")
+      if (target) {
+        target.focus()
+        return
+      }
+      sibling = sibling.nextElementSibling
+    }
+    from.blur()
+  }
+
+  /** Digits pick an option for the question the focus is inside. */
+  function optionKeys(question: Question) {
+    return (event: React.KeyboardEvent) => {
+      if (phase === "result" || isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return
+      const digit = Number(event.key)
+      if (!digit) return
+      if (question.type === "choice" && digit <= question.options.length) {
+        event.preventDefault()
+        const option = question.options[digit - 1]
+        setAnswers((prev) => ({ ...prev, [question.id]: option }))
+      } else if (question.type === "trueFalse" && digit <= 2) {
+        event.preventDefault()
+        setAnswers((prev) => ({ ...prev, [question.id]: digit === 1 ? "true" : "false" }))
+      }
+    }
+  }
 
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
@@ -154,16 +211,16 @@ export default function TestPage() {
           const ok = given === expected
           results[`${question.id}:${term.id}`] = ok
           if (ok) score += 1
-          recordAnswer(set!.id, term.id, ok)
+          recordAnswer(set!.id, term.id, ok, answerWithTerm ? "produce" : "recognise")
         })
         continue
       }
       total += 1
       const given = answers[question.id] ?? ""
-      let ok = false
+      let ok: boolean
       if (question.type === "written") {
-        const verdict = gradeAnswer(given, question.answer, state.settings.accentInsensitive)
-        ok = verdict === "correct" || verdict === "typo"
+        const verdict = gradeAnswer(given, question.answer, state.settings.accentInsensitive, state.settings.requireArticle)
+        ok = isPassingGrade(verdict)
       } else if (question.type === "choice") {
         ok = given === question.answer
       } else {
@@ -171,7 +228,7 @@ export default function TestPage() {
       }
       results[question.id] = ok
       if (ok) score += 1
-      recordAnswer(set!.id, question.term.id, ok)
+      recordAnswer(set!.id, question.term.id, ok, answerWithTerm ? "produce" : "recognise")
     }
 
     setGraded(results)
@@ -256,8 +313,11 @@ export default function TestPage() {
       title={set.title}
       subtitle={isResult ? `Результат: ${percent}%` : `Тест · ${totalQuestions} вопросов`}
       progress={isResult ? 100 : undefined}
+      hints={HINTS}
     >
       {isResult && <Confetti active={percent >= 80} />}
+      {/* The whole test is graded at once, so the result is what has to be said. */}
+      <LiveStatus message={isResult ? `Тест проверен. Верно ${correctCount} из ${totalQuestions}, ${percent} процентов.` : ""} />
       <div className="mx-auto max-w-2xl px-4 py-8">
         {isResult && (
           <div className="mb-8 rounded-2xl border-2 bg-card p-6 text-center">
@@ -283,7 +343,7 @@ export default function TestPage() {
 
         <div className="space-y-5">
           {questions.map((question, position) => (
-            <div key={question.id} className="rounded-xl border bg-card p-5">
+            <div key={question.id} data-question className="rounded-xl border bg-card p-5" onKeyDown={optionKeys(question)}>
               {question.type === "matching" ? (
                 <>
                   <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Соотнесите пары</p>
@@ -361,6 +421,11 @@ export default function TestPage() {
                           placeholder="Ваш ответ"
                           autoComplete="off"
                           onChange={(event) => setAnswers((prev) => ({ ...prev, [question.id]: event.target.value }))}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" || event.ctrlKey || event.metaKey) return
+                            event.preventDefault()
+                            focusNextQuestion(event.currentTarget)
+                          }}
                           className={cn(
                             "h-12 rounded-xl border-2 font-semibold",
                             isResult && graded[question.id] && "border-chart-2 bg-chart-2/10",
@@ -377,7 +442,7 @@ export default function TestPage() {
 
                     {question.type === "choice" && (
                       <div className="grid gap-2 sm:grid-cols-2">
-                        {question.options.map((option) => {
+                        {question.options.map((option, place) => {
                           const picked = answers[question.id] === option
                           const correct = option === question.answer
                           return (
@@ -387,14 +452,23 @@ export default function TestPage() {
                               disabled={isResult}
                               onClick={() => setAnswers((prev) => ({ ...prev, [question.id]: option }))}
                               className={cn(
-                                "rounded-xl border-2 p-3 text-left font-semibold transition-colors",
+                                "flex items-center gap-3 rounded-xl border-2 p-3 text-left font-semibold transition-colors",
                                 picked && !isResult && "border-primary bg-primary/10",
                                 !picked && !isResult && "hover:border-primary/60",
                                 isResult && correct && "border-chart-2 bg-chart-2/10",
                                 isResult && picked && !correct && "border-destructive bg-destructive/10",
                               )}
                             >
-                              <GenderTerm text={option} lang={answerLang} />
+                              {/* The number is the keyboard shortcut, not part of the answer. */}
+                              <span
+                                aria-hidden
+                                className="grid size-6 shrink-0 place-items-center rounded-md bg-secondary text-xs font-bold text-secondary-foreground"
+                              >
+                                {place + 1}
+                              </span>
+                              <span className="min-w-0 flex-1 break-words">
+                                <GenderTerm text={option} lang={answerLang} />
+                              </span>
                             </button>
                           )
                         })}
@@ -404,8 +478,8 @@ export default function TestPage() {
                     {question.type === "trueFalse" && (
                       <div className="flex gap-2">
                         {[
-                          { value: "true", label: "Верно" },
-                          { value: "false", label: "Неверно" },
+                          { value: "true", label: "Верно", key: "1" },
+                          { value: "false", label: "Неверно", key: "2" },
                         ].map((option) => {
                           const picked = answers[question.id] === option.value
                           const correct = option.value === (question.isTrue ? "true" : "false")
@@ -423,6 +497,9 @@ export default function TestPage() {
                                 isResult && picked && !correct && "border-destructive bg-destructive/10",
                               )}
                             >
+                              <span aria-hidden className="mr-2 text-xs opacity-60">
+                                {option.key}
+                              </span>
                               {option.label}
                             </button>
                           )

@@ -2,11 +2,13 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Play, RotateCcw, Timer, Trophy } from "lucide-react"
 import { useSet, useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { formatTime, shuffle } from "@/lib/text"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
@@ -19,8 +21,15 @@ type Tile = { key: string; pairId: string; text: string; side: "term" | "definit
 
 const PENALTY_MS = 1000
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["←", "↑", "↓", "→"], label: "Перейти к соседней плитке" },
+  { keys: ["Enter"], label: "Выбрать плитку" },
+  { keys: ["Esc"], label: "Снять выделение" },
+]
+
 export default function MatchPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, recordMatch } = useStore()
   const set = useSet(params.id)
 
@@ -48,6 +57,53 @@ export default function MatchPage() {
     const interval = window.setInterval(() => setElapsed(Date.now() - startedAt + penalty), 100)
     return () => window.clearInterval(interval)
   }, [phase, startedAt, penalty])
+
+  const gridRef = React.useRef<HTMLDivElement>(null)
+
+  /**
+   * Moves the focus to the next tile in a direction.
+   *
+   * The grid is two columns on a phone and four on a desktop, and tiles leave
+   * it as they are matched, so the neighbour is found by where the tiles
+   * actually are rather than by counting through the list.
+   */
+  const moveFocus = React.useCallback((dx: number, dy: number) => {
+    const tiles = Array.from(gridRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [])
+    if (!tiles.length) return
+    const from = tiles.find((tile) => tile === document.activeElement)
+    if (!from) {
+      tiles[0].focus()
+      return
+    }
+    const origin = from.getBoundingClientRect()
+    let best: { tile: HTMLButtonElement; score: number } | null = null
+    for (const tile of tiles) {
+      if (tile === from) continue
+      const box = tile.getBoundingClientRect()
+      const along = dx ? (box.left - origin.left) * dx : (box.top - origin.top) * dy
+      if (along <= 1) continue
+      const across = dx ? Math.abs(box.top - origin.top) : Math.abs(box.left - origin.left)
+      /* A tile straight ahead wins over a nearer one off to the side. */
+      const score = along + across * 3
+      if (!best || score < best.score) best = { tile, score }
+    }
+    best?.tile.focus()
+  }, [])
+
+  useHotkeys(
+    {
+      left: phase === "playing" ? () => moveFocus(-1, 0) : undefined,
+      right: phase === "playing" ? () => moveFocus(1, 0) : undefined,
+      up: phase === "playing" ? () => moveFocus(0, -1) : undefined,
+      down: phase === "playing" ? () => moveFocus(0, 1) : undefined,
+      /* Space and Enter are the focused tile's own, so they are left alone. */
+      escape: () => {
+        if (phase === "playing" && selected) setSelected(null)
+        else router.push(`/set/${params.id}`)
+      },
+    },
+    ready,
+  )
 
   function startGame() {
     if (!set) return
@@ -190,6 +246,7 @@ export default function MatchPage() {
       title={set.title}
       subtitle={`Подбор · осталось пар: ${tiles.length / 2 - matched.size}`}
       progress={(matched.size / (tiles.length / 2)) * 100}
+      hints={HINTS}
       right={
         <span className="rounded-full bg-secondary px-3 py-1 text-sm font-bold tabular-nums text-secondary-foreground">
           {formatTime(elapsed)}
@@ -197,7 +254,7 @@ export default function MatchPage() {
       }
     >
       <div className="mx-auto max-w-5xl px-4 py-6">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div ref={gridRef} data-tiles className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {tiles.map((tile) => {
             const isMatched = matched.has(tile.pairId)
             const isSelected = selected === tile.key
@@ -223,7 +280,9 @@ export default function MatchPage() {
             )
           })}
         </div>
-        <p className="mt-6 text-center text-xs text-muted-foreground">Нажмите на термин, затем на его определение</p>
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          Нажмите на термин, затем на его определение. С клавиатуры: стрелки и Enter.
+        </p>
       </div>
     </StudyShell>
   )

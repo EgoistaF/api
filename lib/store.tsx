@@ -1,11 +1,23 @@
 "use client"
 
 import * as React from "react"
-import type { AppState, Folder, Settings, SetProgress, StudySet, TestResult, Term } from "./types"
+import type { AppState, CardProgress, Folder, Settings, SetProgress, StudySet, TestResult, Term } from "./types"
 import { DEFAULT_SETTINGS } from "./types"
 import { createSeedState, emptyState, makeId } from "./seed"
 import { mergeStates } from "./merge"
-import { applyAnswer, cardOf, dayKey, emptyCard, emptyProgress } from "./srs"
+import {
+  applyAnswer,
+  applyReview,
+  cardOf,
+  dayKey,
+  emptyCard,
+  emptyProgress,
+  migrateCard,
+  migrateProgressKeys,
+  progressKey,
+  type Direction,
+  type ReviewGrade,
+} from "./srs"
 
 const STORAGE_KEY = "quizmaster.state.v1"
 
@@ -21,6 +33,8 @@ export type AuthResult = { ok: boolean; error?: string; code?: string }
 type Ctx = {
   state: AppState
   ready: boolean
+  /** The last save to this device failed — the work is only in memory. */
+  saveFailed: boolean
   /* account */
   account: Account | null
   syncStatus: SyncStatus
@@ -48,7 +62,16 @@ type Ctx = {
   moveSetToFolder: (setId: string, folderId: string | null) => void
   /* progress */
   getProgress: (setId: string) => SetProgress
-  recordAnswer: (setId: string, termId: string, correct: boolean) => void
+  /** An answer from a study mode. The direction is the one the mode asked in. */
+  recordAnswer: (setId: string, termId: string, correct: boolean, direction?: Direction) => void
+  /** An answer in review, with how hard it was: that is what sets the interval. */
+  recordReview: (setId: string, termId: string, direction: Direction, grade: ReviewGrade) => void
+  /**
+   * Re-grades the answer that was just recorded, from the card as it stood
+   * before it: the answer counts the moment it is given, and saying it was
+   * hard or easy afterwards only moves the schedule, never counts twice.
+   */
+  regradeReview: (setId: string, termId: string, direction: Direction, before: CardProgress, grade: ReviewGrade) => void
   resetProgress: (setId: string) => void
   /** Conjugation practice, keyed by "infinitive|tense". */
   recordVerbAnswer: (key: string, correct: boolean) => void
@@ -68,6 +91,43 @@ type Ctx = {
 
 const StoreContext = React.createContext<Ctx | null>(null)
 
+/** Cards saved before each one carried its own interval; see migrateCard. */
+function migrateCards(cards: Record<string, CardProgress> | undefined) {
+  const out: Record<string, CardProgress> = {}
+  for (const [id, card] of Object.entries(cards ?? {})) {
+    if (card) out[id] = migrateCard(card)
+  }
+  return out
+}
+
+function migrateProgress(progress: Record<string, SetProgress> | undefined) {
+  const out: Record<string, SetProgress> = {}
+  for (const [id, entry] of Object.entries(progress ?? {})) {
+    if (entry) out[id] = { ...entry, cards: migrateCards(migrateProgressKeys(entry.cards)) }
+  }
+  return out
+}
+
+/**
+ * Keeps the settings the app actually has.
+ *
+ * Three settings were declared, saved and never read: a picture on a card,
+ * sound effects, and shuffling by default. They are dropped here rather than
+ * only from the type, so that a library saved years ago stops carrying them —
+ * and so that anything stored by a newer version and opened by an older one
+ * cannot turn up as a setting this build knows nothing about.
+ */
+function migrateSettings(stored: Partial<Settings> | undefined): Settings {
+  const settings = { ...DEFAULT_SETTINGS }
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    const value = stored?.[key]
+    if (value !== undefined && typeof value === typeof DEFAULT_SETTINGS[key]) {
+      settings[key] = value as never
+    }
+  }
+  return settings
+}
+
 function migrate(parsed: unknown): AppState | null {
   if (!parsed || typeof parsed !== "object") return null
   const candidate = parsed as Partial<AppState>
@@ -82,13 +142,17 @@ function migrate(parsed: unknown): AppState | null {
       termLang: set.termLang ?? "en-US",
       defLang: set.defLang ?? "ru-RU",
       author: set.author ?? "you",
-      terms: (set.terms ?? []).map((term) => ({ ...term, starred: Boolean(term.starred) })),
+      terms: (set.terms ?? []).map((term) => {
+        /* `image` was declared on a card and never shown anywhere. */
+        const { image: _image, ...rest } = term as Term & { image?: string }
+        return { ...rest, starred: Boolean(term.starred) }
+      }),
     })),
     folders: candidate.folders ?? [],
-    progress: candidate.progress ?? {},
-    verbProgress: candidate.verbProgress ?? {},
+    progress: migrateProgress(candidate.progress),
+    verbProgress: migrateCards(candidate.verbProgress),
     recent: candidate.recent ?? [],
-    settings: { ...DEFAULT_SETTINGS, ...(candidate.settings ?? {}) },
+    settings: migrateSettings(candidate.settings),
     stats: candidate.stats ?? { studyDays: [], cardsStudied: 0, sessions: 0 },
     profile: candidate.profile ?? { name: "Моя библиотека", username: "me", plus: true },
   }
@@ -135,12 +199,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setReady(true)
   }, [])
 
+  /**
+   * Whether the last save to this device failed.
+   *
+   * It used to fail in silence: the app went on working from memory and the
+   * evening's work disappeared with the tab. Storage runs out for reasons
+   * that have nothing to do with this app — a browser in private mode, a full
+   * disk, a quota shared with every other site — so the only honest thing is
+   * to say so while the work is still on screen and can be saved elsewhere.
+   */
+  const [saveFailed, setSaveFailed] = React.useState(false)
+
   React.useEffect(() => {
     if (!ready) return
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-    } catch {
-      /* quota exceeded — keep working in memory */
+      setSaveFailed((failed) => (failed ? false : failed))
+    } catch (cause) {
+      console.error("[store] saving to this device failed", cause)
+      setSaveFailed(true)
     }
   }, [state, ready])
 
@@ -267,9 +344,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [account, syncArmed, pullAndMerge, push])
 
   const value = React.useMemo<Ctx>(() => {
-    const touchProgress = (draft: AppState, setId: string) => {
-      if (!draft.progress[setId]) draft.progress[setId] = emptyProgress()
-      return draft.progress[setId]
+    /** One answered card, however it was graded: the progress and the day both move. */
+    const record = (
+      setId: string,
+      termId: string,
+      direction: Direction,
+      advance: (card: CardProgress) => CardProgress,
+    ) => {
+      setState((prev) => {
+        const draft: AppState = { ...prev, progress: { ...prev.progress }, stats: { ...prev.stats } }
+        const progress = { ...(draft.progress[setId] ?? emptyProgress()) }
+        progress.cards = { ...progress.cards }
+        progress.cards[progressKey(termId, direction)] = advance(cardOf(progress, termId, direction))
+        progress.lastStudied = Date.now()
+        draft.progress[setId] = progress
+        draft.stats.cardsStudied += 1
+        const today = dayKey()
+        if (!draft.stats.studyDays.includes(today)) draft.stats.studyDays = [...draft.stats.studyDays, today]
+        draft.recent = [setId, ...prev.recent.filter((id) => id !== setId)].slice(0, 12)
+        return draft
+      })
     }
 
     async function authenticate(path: string, payload: Record<string, unknown>) {
@@ -296,6 +390,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return {
       state,
       ready,
+      saveFailed,
       account,
       syncStatus,
       lastSyncedAt,
@@ -444,19 +539,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, sets: prev.sets.map((set) => (set.id === setId ? { ...set, folderId } : set)) }))
       },
       getProgress: (setId) => state.progress[setId] ?? emptyProgress(),
-      recordAnswer: (setId, termId, correct) => {
+      recordAnswer: (setId, termId, correct, direction = "recognise") => {
+        record(setId, termId, direction, (card) => applyAnswer(card, correct))
+      },
+      recordReview: (setId, termId, direction, grade) => {
+        record(setId, termId, direction, (card) => applyReview(card, grade))
+      },
+      regradeReview: (setId, termId, direction, before, grade) => {
         setState((prev) => {
-          const draft: AppState = { ...prev, progress: { ...prev.progress }, stats: { ...prev.stats } }
-          const progress = { ...(draft.progress[setId] ?? emptyProgress()) }
-          progress.cards = { ...progress.cards }
-          progress.cards[termId] = applyAnswer(cardOf(progress, termId), correct)
-          progress.lastStudied = Date.now()
-          draft.progress[setId] = progress
-          draft.stats.cardsStudied += 1
-          const today = dayKey()
-          if (!draft.stats.studyDays.includes(today)) draft.stats.studyDays = [...draft.stats.studyDays, today]
-          draft.recent = [setId, ...prev.recent.filter((id) => id !== setId)].slice(0, 12)
-          return draft
+          const progress = { ...(prev.progress[setId] ?? emptyProgress()) }
+          progress.cards = { ...progress.cards, [progressKey(termId, direction)]: applyReview(before, grade) }
+          return { ...prev, progress: { ...prev.progress, [setId]: progress } }
         })
       },
       recordVerbAnswer: (key, correct) => {
@@ -577,7 +670,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState(withDemo ? createSeedState() : emptyState())
       },
     }
-  }, [state, ready, account, syncStatus, lastSyncedAt, pullAndMerge, push])
+  }, [state, ready, saveFailed, account, syncStatus, lastSyncedAt, pullAndMerge, push])
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }

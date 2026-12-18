@@ -1,7 +1,16 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
-import { SESSION_COOKIE, readSessionToken } from "@/lib/server/auth"
+import { SESSION_COOKIE, readSessionToken, type Session } from "@/lib/server/auth"
+import {
+  clientIp,
+  consume,
+  inspect,
+  POLICIES,
+  retryAfterSeconds,
+  waitFor,
+  type Verdict,
+} from "@/lib/server/rate-limit"
 import {
   CARDS_SCHEMA,
   DEFAULT_MODEL,
@@ -66,15 +75,36 @@ const SIGN_IN =
  * brought themselves needs no account, and neither does a deployment without
  * `AUTH_SECRET`, where nobody can sign in at all.
  */
-async function mayUseServerKey() {
-  if (!process.env.AUTH_SECRET) return true
+async function signedIn(): Promise<Session | null> {
   try {
     const jar = await cookies()
-    return Boolean(readSessionToken(jar.get(SESSION_COOKIE)?.value))
+    return readSessionToken(jar.get(SESSION_COOKIE)?.value)
   } catch {
-    return false
+    return null
   }
 }
+
+/**
+ * Which allowance this request spends from.
+ *
+ * Being signed in was the whole of the protection, and registering is open,
+ * so the key was in practice open too. The allowance is per profile, per day.
+ * Where there are no profiles at all the address answers for it; where there
+ * is neither — a server reached directly, with its own key — there is nobody
+ * to count, and the owner set it up that way.
+ */
+async function allowanceFor(request: Request) {
+  if (process.env.AUTH_SECRET) {
+    const session = await signedIn()
+    if (!session) return { bucket: null, policy: null, signedIn: false }
+    return { bucket: `ai:user:${session.id}`, policy: POLICIES.aiByUser, signedIn: true }
+  }
+  const ip = clientIp(request)
+  return { bucket: ip ? `ai:ip:${ip}` : null, policy: POLICIES.aiByIp, signedIn: true }
+}
+
+const SPENT = (verdict: Verdict, limit: number) =>
+  `Дневной лимит распознаваний на сервере исчерпан: ${limit} в сутки. Счётчик обнулится ${waitFor(verdict.retryAfterMs)}. Свой ключ Anthropic в Настройках работает без лимита.`
 
 type Body = {
   model?: unknown
@@ -82,17 +112,39 @@ type Body = {
   image?: { media_type?: unknown; data?: unknown }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const serverKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim())
   // Only whether a key exists — never the key itself.
-  return NextResponse.json({ serverKey: Boolean(process.env.ANTHROPIC_API_KEY?.trim()) })
+  if (!serverKey) return NextResponse.json({ serverKey })
+  const allowance = await allowanceFor(request)
+  if (!allowance.bucket || !allowance.policy) return NextResponse.json({ serverKey })
+  const verdict = await inspect(allowance.bucket, allowance.policy)
+  return NextResponse.json({
+    serverKey,
+    limit: allowance.policy.limit,
+    used: verdict.used,
+    remaining: verdict.remaining,
+  })
 }
 
 export async function POST(request: Request) {
   const ownKey = request.headers.get("x-anthropic-key")?.trim()
   const apiKey = ownKey || process.env.ANTHROPIC_API_KEY?.trim()
   if (!apiKey) return NextResponse.json({ error: KEY_MISSING }, { status: 400 })
-  if (!ownKey && !(await mayUseServerKey())) {
+
+  /* A key the visitor brought is their own bill, and nobody counts it. */
+  const allowance = ownKey ? null : await allowanceFor(request)
+  if (allowance && !allowance.signedIn) {
     return NextResponse.json({ error: SIGN_IN }, { status: 401 })
+  }
+  if (allowance?.bucket && allowance.policy) {
+    const held = await inspect(allowance.bucket, allowance.policy)
+    if (!held.remaining) {
+      return NextResponse.json(
+        { error: SPENT(held, allowance.policy.limit), code: "quota_spent" },
+        { status: 429, headers: { "retry-after": String(retryAfterSeconds(held.retryAfterMs)) } },
+      )
+    }
   }
 
   let body: Body
@@ -123,6 +175,18 @@ export async function POST(request: Request) {
     content = [{ type: "text", text: `${TEXT_TASK}\n\n${body.text.slice(0, MAX_TEXT_LENGTH)}` }]
   } else {
     return NextResponse.json({ error: "Нечего распознавать" }, { status: 400 })
+  }
+
+  /* Counted here and not a line earlier: a request the model never sees — a
+     picture too large, a format it does not take — costs nobody anything. */
+  if (allowance?.bucket && allowance.policy) {
+    const spent = await consume(allowance.bucket, allowance.policy)
+    if (!spent.ok) {
+      return NextResponse.json(
+        { error: SPENT(spent, allowance.policy.limit), code: "quota_spent" },
+        { status: 429, headers: { "retry-after": String(retryAfterSeconds(spent.retryAfterMs)) } },
+      )
+    }
   }
 
   const client = new Anthropic({ apiKey })

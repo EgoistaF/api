@@ -90,7 +90,7 @@ import { ARTIFACTS, BASE, chromium, devices, finish, note, seedCourse, step } fr
     await page.screenshot({ path: ARTIFACTS + '/08-match.png' })
     // solve the board by reading tile texts and pairing them against the set
     for (let guard = 0; guard < 60; guard++) {
-      const tiles = page.locator('main button:not([disabled])')
+      const tiles = page.locator('[data-tiles] button:not([disabled])')
       const n = await tiles.count()
       if (n === 0) break
       let solvedOne = false
@@ -99,11 +99,11 @@ import { ARTIFACTS, BASE, chromium, devices, finish, note, seedCourse, step } fr
       // brute force: try pairs until one sticks
       outer: for (let i = 0; i < n; i++) {
         for (let j = i + 1; j < n; j++) {
-          const before = await page.locator('main button:not([disabled])').count()
-          await page.locator('main button:not([disabled])').nth(i).click()
-          await page.locator('main button:not([disabled])').nth(j).click()
+          const before = await page.locator('[data-tiles] button:not([disabled])').count()
+          await page.locator('[data-tiles] button:not([disabled])').nth(i).click()
+          await page.locator('[data-tiles] button:not([disabled])').nth(j).click()
           await page.waitForTimeout(260)
-          const after = await page.locator('main button:not([disabled])').count()
+          const after = await page.locator('[data-tiles] button:not([disabled])').count()
           if (after < before) { solvedOne = true; break outer }
           await page.waitForTimeout(350)
         }

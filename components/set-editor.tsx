@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import type { StudySet, Term } from "@/lib/types"
 import { useStore } from "@/lib/store"
 import { makeId } from "@/lib/seed"
-import { parseBulkImport } from "@/lib/text"
+import { parseBulkImport, sniffImport } from "@/lib/text"
 import { LANGUAGES } from "@/lib/speech"
 import { GenderTerm } from "@/components/gender-term"
 import { Button } from "@/components/ui/button"
@@ -327,8 +327,23 @@ function ImportDialog({
   const [colSep, setColSep] = React.useState<"tab" | "comma" | "dash" | "custom">("dash")
   const [custom, setCustom] = React.useState("")
   const [rowSep, setRowSep] = React.useState<"newline" | "semicolon">("newline")
+  /* A file can say that its third column is a tag; typed-in text says nothing. */
+  const [columns, setColumns] = React.useState(Infinity)
+  const fileRef = React.useRef<HTMLInputElement>(null)
 
-  const preview = React.useMemo(() => parseBulkImport(raw, rowSep, colSep, custom), [raw, rowSep, colSep, custom])
+  const preview = React.useMemo(
+    () => parseBulkImport(raw, rowSep, colSep, custom, columns),
+    [raw, rowSep, colSep, custom, columns],
+  )
+
+  /** A file picked here sets the separator itself: the file already knows it. */
+  async function readFile(file: File) {
+    const sniffed = sniffImport(await file.text())
+    setRaw(sniffed.text)
+    setColSep(sniffed.colSep)
+    setRowSep(sniffed.rowSep)
+    setColumns(sniffed.columns)
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -346,11 +361,33 @@ function ImportDialog({
 
         <Textarea
           value={raw}
-          onChange={(event) => setRaw(event.target.value)}
+          onChange={(event) => {
+            setRaw(event.target.value)
+            setColumns(Infinity)
+          }}
           rows={8}
           placeholder={"ability - способность\nachieve - достигать\navailable - доступный"}
           className="font-mono text-sm"
         />
+
+        <div className="flex items-center gap-3">
+          <Button type="button" variant="outline" size="sm" className="font-bold" onClick={() => fileRef.current?.click()}>
+            <FileUp className="size-4" />
+            Выбрать файл
+          </Button>
+          <p className="text-xs text-muted-foreground">CSV, TSV или выгрузка Anki — разделитель определится сам</p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+            className="hidden"
+            onChange={async (event) => {
+              const file = event.target.files?.[0]
+              if (file) await readFile(file)
+              event.target.value = ""
+            }}
+          />
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

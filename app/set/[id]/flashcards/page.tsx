@@ -2,14 +2,16 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft, ArrowRight, Check, Pause, Play, RotateCcw, Settings2, Shuffle, Star, X } from "lucide-react"
 import { toast } from "sonner"
 import { useSet, useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { shuffle } from "@/lib/text"
 import { stopSpeaking } from "@/lib/speech"
 import { Flashcard } from "@/components/flashcard"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { NotFoundSet } from "@/components/not-found-set"
 import { Confetti } from "@/components/confetti"
 import { Button } from "@/components/ui/button"
@@ -19,8 +21,17 @@ import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["Space"], label: "Перевернуть карточку" },
+  { keys: ["←", "→"], label: "Предыдущая и следующая" },
+  { keys: ["1"], label: "Отметить «Повторить»" },
+  { keys: ["2"], label: "Отметить «Знаю»" },
+  { keys: ["S"], label: "В избранное" },
+]
+
 export default function FlashcardsPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, toggleStar, recordAnswer, completeRound, updateSettings } = useStore()
   const set = useSet(params.id)
 
@@ -63,7 +74,7 @@ export default function FlashcardsPage() {
 
   function mark(isKnown: boolean) {
     if (!current || !set) return
-    recordAnswer(set.id, current.id, isKnown)
+    recordAnswer(set.id, current.id, isKnown, state.settings.frontIsTerm ? "recognise" : "produce")
     if (isKnown) {
       setKnown((prev) => new Set(prev).add(current.id))
       setUnknown((prev) => {
@@ -77,30 +88,23 @@ export default function FlashcardsPage() {
     next()
   }
 
-  // keyboard shortcuts
-  React.useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === " " || event.key === "Enter") {
-        event.preventDefault()
-        setFlipped((value) => !value)
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault()
-        next()
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault()
-        prev()
-      } else if (event.key.toLowerCase() === "s" && current && set) {
-        toggleStar(set.id, current.id)
-      } else if (event.key === "1") {
-        mark(false)
-      } else if (event.key === "2") {
-        mark(true)
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [next, prev, current, set])
+  const flip = React.useCallback(() => setFlipped((value) => !value), [])
+
+  useHotkeys(
+    {
+      space: flip,
+      enter: flip,
+      right: next,
+      left: prev,
+      s: () => {
+        if (current && set) toggleStar(set.id, current.id)
+      },
+      "1": () => mark(false),
+      "2": () => mark(true),
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && !finished,
+  )
 
   // autoplay: flip after half the delay, advance after the full delay
   React.useEffect(() => {
@@ -209,6 +213,7 @@ export default function FlashcardsPage() {
       title={set.title}
       subtitle={`Карточка ${index + 1} из ${pool.length}`}
       progress={((index + 1) / pool.length) * 100}
+      hints={HINTS}
       right={
         <div className="flex items-center gap-1">
           <Button

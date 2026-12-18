@@ -2,23 +2,31 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Headphones, RotateCcw, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
+import { useHotkeys } from "@/lib/hotkeys"
 import { answerHint, gradeAnswer, shuffle } from "@/lib/text"
 import { speak, stopSpeaking } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
-import { VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
+import { LiveStatus, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти к следующему" },
+  { keys: ["Ctrl", "Space"], label: "Прослушать слово снова" },
+]
+
 export default function SpellPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, completeRound } = useStore()
   const set = useSet(params.id)
 
@@ -65,6 +73,27 @@ export default function SpellPage() {
 
   React.useEffect(() => () => stopSpeaking(), [])
 
+  const replay = React.useCallback(() => {
+    if (current && set) speak(current.term, set.termLang)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, set?.id])
+
+  useHotkeys(
+    {
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict === "idle" ? undefined : () => next(),
+      /*
+       * The answer box is focused the whole time here, where a bare space is a
+       * space in the answer — so the combo is the one that always works, and
+       * the bare key only once the typing is done.
+       */
+      "ctrl+space": replay,
+      space: replay,
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && !done,
+  )
+
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
   if (!pool.length)
@@ -76,10 +105,11 @@ export default function SpellPage() {
 
   function submit() {
     if (!current || !set || verdict !== "idle") return
-    const result = gradeAnswer(input, current.term, state.settings.accentInsensitive)
+    const result = gradeAnswer(input, current.term, state.settings.accentInsensitive, state.settings.requireArticle)
     const correct = result === "correct"
-    setVerdict(correct ? "correct" : result === "typo" ? "typo" : "wrong")
-    recordAnswer(set.id, current.id, correct)
+    setVerdict(result)
+    /* Dictation is always the word itself being produced. */
+    recordAnswer(set.id, current.id, correct, "produce")
     setStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) setMissed((prev) => [...prev, current])
   }
@@ -136,6 +166,7 @@ export default function SpellPage() {
       title={set.title}
       subtitle={`Диктант · ${index + 1} из ${queue.length}`}
       progress={((index + 1) / queue.length) * 100}
+      hints={HINTS}
     >
       <div className="mx-auto max-w-2xl px-4 py-8">
         {!supported && (
@@ -151,7 +182,7 @@ export default function SpellPage() {
             size="lg"
             variant="outline"
             className="mt-5 h-14 rounded-full border-2 px-8 font-bold"
-            onClick={() => speak(current.term, set.termLang)}
+            onClick={replay}
           >
             <Volume2 className="size-5" />
             Прослушать снова
@@ -175,12 +206,16 @@ export default function SpellPage() {
             onSkip={() => {
               if (!current || !set) return
               setVerdict("wrong")
-              recordAnswer(set.id, current.id, false)
+              recordAnswer(set.id, current.id, false, "produce")
               setStats((prev) => ({ ...prev, wrong: prev.wrong + 1 }))
               setMissed((prev) => [...prev, current])
             }}
           />
           <VerdictBanner verdict={verdict} correctAnswer={current.term} onNext={next} lang={set.termLang} />
+          {/* Dictation is listened to, so the only clue a new word started is this. */}
+          <LiveStatus
+            message={verdict === "idle" ? `Слово ${index + 1} из ${queue.length}. Подсказка: ${current.definition}` : ""}
+          />
         </div>
 
         <div className="mt-6 flex justify-center gap-6 text-sm font-bold text-muted-foreground">

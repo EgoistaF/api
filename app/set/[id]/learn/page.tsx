@@ -2,19 +2,21 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { ArrowRight, Settings2, Sparkles, Star, Trophy, Volume2 } from "lucide-react"
 import type { Term } from "@/lib/types"
 import { useSet, useStore } from "@/lib/store"
-import { buildLearnRound, cardOf, masteryFor, MAX_BOX } from "@/lib/srs"
-import { answerHint, gradeAnswer, pickRandom, shuffle } from "@/lib/text"
+import { buildLearnRound, cardOf, masteryFor, MAX_BOX, type Direction } from "@/lib/srs"
+import { digitKeys, useHotkeys } from "@/lib/hotkeys"
+import { answerHint, gradeAnswer, isPassingGrade, pickRandom, shuffle } from "@/lib/text"
 import { speak } from "@/lib/speech"
 import { StudyShell } from "@/components/study-shell"
+import type { KeyHintItem } from "@/components/key-hint"
 import { GenderTerm } from "@/components/gender-term"
 import { NotFoundSet } from "@/components/not-found-set"
 import { EmptyPool } from "@/components/empty-pool"
 import { Confetti } from "@/components/confetti"
-import { ChoiceGrid, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
+import { ChoiceGrid, LiveStatus, VerdictBanner, WrittenInput, type Verdict } from "@/components/answer-ui"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -24,8 +26,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 type Question = { term: Term; kind: "choice" | "written" }
 
+const HINTS: KeyHintItem[] = [
+  { keys: ["1", "…", "4"], label: "Выбрать вариант ответа" },
+  { keys: ["Enter"], label: "Проверить ответ, затем перейти дальше" },
+]
+
 export default function LearnPage() {
   const params = useParams<{ id: string }>()
+  const router = useRouter()
   const { ready, state, recordAnswer, completeRound, toggleStar, updateSettings, getProgress } = useStore()
   const set = useSet(params.id)
 
@@ -33,6 +41,8 @@ export default function LearnPage() {
   // Which way round the cards are asked is one setting for the whole app, so
   // that turning it over here keeps it turned over everywhere else.
   const askTermFirst = state.settings.frontIsTerm
+  /* Asking for the meaning is recognition; asking for the word is production. */
+  const direction: Direction = askTermFirst ? "recognise" : "produce"
   const [queue, setQueue] = React.useState<Question[]>([])
   const [roundIndex, setRoundIndex] = React.useState(0)
   const [roundNumber, setRoundNumber] = React.useState(1)
@@ -49,20 +59,20 @@ export default function LearnPage() {
 
   const buildQuestion = React.useCallback(
     (term: Term): Question => {
-      const card = cardOf(set ? getProgress(set.id) : undefined, term.id)
+      const card = cardOf(set ? getProgress(set.id) : undefined, term.id, direction)
       const mode = state.settings.learnMode
       if (mode === "choice") return { term, kind: "choice" }
       if (mode === "written") return { term, kind: "written" }
       return { term, kind: card.box >= 2 ? "written" : "choice" }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [set?.id, state.settings.learnMode, state.progress],
+    [set?.id, state.settings.learnMode, state.progress, direction],
   )
 
   const startRound = React.useCallback(() => {
     if (!set || !pool.length) return
     const progress = getProgress(set.id)
-    const round = buildLearnRound(pool, progress, 7)
+    const round = buildLearnRound(pool, progress, 7, direction)
     setQueue(round.map(buildQuestion))
     setRoundIndex(0)
     setRoundStats({ correct: 0, wrong: 0 })
@@ -94,7 +104,7 @@ export default function LearnPage() {
 
   function advance(correct: boolean) {
     if (!set || !question) return
-    recordAnswer(set.id, question.term.id, correct)
+    recordAnswer(set.id, question.term.id, correct, direction)
     setRoundStats((prev) => ({ correct: prev.correct + (correct ? 1 : 0), wrong: prev.wrong + (correct ? 0 : 1) }))
     if (!correct) {
       // Quizlet re-asks a missed card later in the same round
@@ -118,8 +128,8 @@ export default function LearnPage() {
   function submitWritten() {
     if (!question || verdict !== "idle") return
     const expected = askTermFirst ? question.term.definition : question.term.term
-    const result = gradeAnswer(input, expected, state.settings.accentInsensitive)
-    const correct = result === "correct" || result === "typo"
+    const result = gradeAnswer(input, expected, state.settings.accentInsensitive, state.settings.requireArticle)
+    const correct = isPassingGrade(result)
     setVerdict(result)
     advance(correct)
   }
@@ -133,23 +143,17 @@ export default function LearnPage() {
     if (correct) window.setTimeout(() => goNext(), 550)
   }
 
-  // digit shortcuts for choices
-  React.useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (!question || question.kind !== "choice" || verdict !== "idle") {
-        if (verdict !== "idle" && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault()
-          goNext()
-        }
-        return
-      }
-      const digit = Number(event.key)
-      if (digit >= 1 && digit <= options.length) selectChoice(options[digit - 1].id)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [question, verdict, options])
+  const picking = question?.kind === "choice" && verdict === "idle"
+  useHotkeys(
+    {
+      ...digitKeys(picking ? options.length : 0, (position) => selectChoice(options[position].id)),
+      /* Unregistered while the answer box is live, so Enter still submits it. */
+      enter: verdict === "idle" ? undefined : goNext,
+      space: verdict === "idle" ? undefined : goNext,
+      escape: () => router.push(`/set/${params.id}`),
+    },
+    ready && phase === "question",
+  )
 
   if (!ready) return <Skeleton className="mx-auto mt-16 h-80 max-w-3xl rounded-2xl" />
   if (!set) return <NotFoundSet />
@@ -163,8 +167,9 @@ export default function LearnPage() {
   }
 
   const progress = getProgress(set.id)
-  const mastery = masteryFor({ ...set, terms: pool }, progress)
-  const allMastered = pool.every((term) => cardOf(progress, term.id).box >= MAX_BOX)
+  /* Learn asks one way round at a time, so it only measures that way round. */
+  const mastery = masteryFor({ ...set, terms: pool }, progress, [direction])
+  const allMastered = pool.every((term) => cardOf(progress, term.id, direction).box >= MAX_BOX)
 
   if (phase === "roundEnd" || phase === "done") {
     return (
@@ -237,7 +242,7 @@ export default function LearnPage() {
   const expected = askTermFirst ? question.term.definition : question.term.term
   const promptLang = askTermFirst ? set.termLang : set.defLang
   const answerLang = askTermFirst ? set.defLang : set.termLang
-  const card = cardOf(progress, question.term.id)
+  const card = cardOf(progress, question.term.id, direction)
 
   return (
     <StudyShell
@@ -245,6 +250,7 @@ export default function LearnPage() {
       title={set.title}
       subtitle={`Заучивание · раунд ${roundNumber} · ${roundIndex + 1}/${queue.length}`}
       progress={((roundIndex + 1) / queue.length) * 100}
+      hints={HINTS}
       right={
         <Popover>
           <PopoverTrigger asChild>
@@ -355,9 +361,15 @@ export default function LearnPage() {
           )}
         </div>
 
-        {(question.kind === "written" || verdict === "wrong") && (
-          <VerdictBanner verdict={verdict} correctAnswer={expected} onNext={goNext} lang={answerLang} />
-        )}
+        {/* A right answer to a choice question moves on by itself — and still says so. */}
+        <VerdictBanner
+          verdict={verdict}
+          correctAnswer={expected}
+          onNext={goNext}
+          lang={answerLang}
+          visible={question.kind === "written" || verdict === "wrong"}
+        />
+        <LiveStatus message={verdict === "idle" ? `Вопрос ${roundIndex + 1} из ${queue.length}. ${prompt}` : ""} />
       </div>
     </StudyShell>
   )

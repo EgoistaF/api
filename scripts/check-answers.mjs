@@ -19,6 +19,13 @@ const expect = (input, answer, want, note = "") => {
   else failures.push(`"${input}" vs "${answer}" -> ${got}, expected ${want}${note ? ` (${note})` : ""}`)
 }
 
+/* The same answer with "Требовать артикль" switched off. */
+const expectLenient = (input, answer, want, note = "") => {
+  const got = gradeAnswer(input, answer, true, false)
+  if (got === want) passed += 1
+  else failures.push(`"${input}" vs "${answer}" (lenient) -> ${got}, expected ${want}${note ? ` (${note})` : ""}`)
+}
+
 /* The whole answer, written out as shown on the card. */
 expect("женат замужем", "женат / замужем", "correct")
 expect("разведён / разведена", "разведён / разведена", "correct")
@@ -39,9 +46,27 @@ expect("я из", "я из …", "correct")
 expect("я живу в ...", "я живу в …", "correct")
 expect("я бы хотел", "я бы хотел … (при заказе)", "correct")
 
-/* Articles and plural markers are not required. */
+/* A German noun is graded together with its article: the gender is part of it. */
 expect("der Tisch", "der Tisch, -e", "correct")
-expect("Tisch", "der Tisch, -e", "correct")
+expect("das Haus", "das Haus, Häuser", "correct")
+expect("der Haus", "das Haus, Häuser", "wrong-article")
+expect("die Tisch", "der Tisch, -e", "wrong-article")
+expect("Tisch", "der Tisch, -e", "missing-article", "noun recalled, gender not written")
+expect("Haus", "das Haus, Häuser", "missing-article")
+expect("Häuser", "das Haus, Häuser", "correct", "a plural form asks for no article")
+expect("die Häuser", "das Haus, Häuser", "correct")
+expect("собака", "das Haus, Häuser", "wrong", "wrong word, not a wrong article")
+
+/* With the setting off, the article is optional again — the old behaviour. */
+expectLenient("der Haus", "das Haus, Häuser", "correct")
+expectLenient("Haus", "das Haus, Häuser", "correct")
+expectLenient("Tisch", "der Tisch, -e", "correct")
+
+/* Only German articles are graded. Other languages keep theirs optional. */
+expect("house", "the house", "correct")
+expect("casa", "la casa", "correct")
+expect("el libro", "el libro", "correct")
+expect("libro", "el libro", "correct")
 
 /* Near misses are typos, not failures. */
 expect("резведён / разведена", "разведён / разведена", "typo")

@@ -116,6 +116,7 @@ does not work over plain HTTP from anywhere but localhost.
 | `BLOB_READ_WRITE_TOKEN` | — | A Vercel Blob store |
 | `PORT` | `3000` | Port to listen on |
 | `ANTHROPIC_API_KEY` | — | Optional. Lets everyone on this server read word lists with Claude |
+| `AI_DAILY_LIMIT` | `25` | Recognitions a day on the server's key, per profile |
 
 `/api/health` reports which driver is active, whether it can be read, and —
 when a write has just failed — the store's own words about why.
@@ -155,11 +156,32 @@ cannot — the picture is then sent to Anthropic and billed to whoever's key is
 used.
 
 Set `ANTHROPIC_API_KEY` here and the button works for everyone on the server,
-at your expense — for signed-in visitors only, so a key on a public server
-cannot be spent by passers-by (without `AUTH_SECRET` nobody can sign in, and
-the key is open to anyone who can reach the server). Leave it unset and each person can paste their own key under
-**Settings → Распознавание с ИИ**; it stays in their browser, travels with the
-one request it is used for, and is never stored on the server.
+at your expense — for signed-in visitors only, and `AI_DAILY_LIMIT`
+recognitions a day each (25 by default). Registering is open, so being signed
+in cannot be the whole of the protection: the allowance is what keeps the bill
+yours. Without `AUTH_SECRET` nobody can sign in at all, and the allowance is
+counted by address instead, a third of the per-profile one.
+
+Leave the key unset and each person can paste their own under **Settings →
+Распознавание с ИИ**; it stays in their browser, travels with the one request
+it is used for, is never stored on the server, and is not counted against
+anything.
+
+### Limits on signing in
+
+Five wrong passwords for one name shut that name out for fifteen minutes; the
+right password clears the count. One address gets thirty sign-in attempts in
+ten minutes and five new profiles an hour. The refusal says how long the wait
+is, in minutes or hours.
+
+The count is kept both in the instance's memory and in the profile store, so
+it survives a serverless instance being replaced — except on Vercel Blob,
+where writing a counter on every attempt would eat the monthly allowance, and
+the count stays in memory alone.
+
+Behind a proxy, the address comes from `x-vercel-forwarded-for` or
+`x-real-ip`, which only a proxy can set. A server reached directly, with no
+such header, cannot tell its visitors apart and counts by name only.
 
 ## Moving your data across
 

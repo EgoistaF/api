@@ -22,32 +22,61 @@ const WORKER_OPTIONS = {
   langPath: "/tessdata",
 }
 
+/**
+ * What comes back from the engine, as much of it as is read here. The shape
+ * has moved between tesseract.js versions — lines have lived under blocks,
+ * under paragraphs and at the top — so every field is optional and the tree
+ * is walked rather than indexed into.
+ */
+type RawWord = {
+  text?: unknown
+  confidence?: unknown
+  bbox?: { x0?: number; x1?: number; y0?: number; y1?: number }
+  x0?: number
+  x1?: number
+  y0?: number
+  y1?: number
+}
+type RawNode = {
+  text?: unknown
+  confidence?: unknown
+  words?: unknown
+  blocks?: unknown
+  paragraphs?: unknown
+  lines?: unknown
+}
+
+const asNumber = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback)
+
 function collectLines(data: unknown): OcrLine[] {
   const lines: OcrLine[] = []
-  const visit = (node: any) => {
-    if (!node || typeof node !== "object") return
-    if (Array.isArray(node)) {
-      node.forEach(visit)
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== "object") return
+    if (Array.isArray(value)) {
+      value.forEach(visit)
       return
     }
+    const node = value as RawNode
     if (Array.isArray(node.words) && typeof node.text === "string") {
       lines.push({
         text: node.text.trim(),
-        confidence: typeof node.confidence === "number" ? node.confidence : 0,
-        words: node.words
-          .filter((word: any) => word?.text?.trim())
-          .map((word: any) => ({
+        confidence: asNumber(node.confidence),
+        words: (node.words as RawWord[])
+          .filter((word) => typeof word?.text === "string" && word.text.trim())
+          .map((word) => ({
             text: String(word.text).trim(),
-            x0: word.bbox?.x0 ?? word.x0 ?? 0,
-            x1: word.bbox?.x1 ?? word.x1 ?? 0,
-            y0: word.bbox?.y0 ?? word.y0 ?? 0,
-            y1: word.bbox?.y1 ?? word.y1 ?? 0,
-            confidence: word.confidence ?? 0,
+            x0: word.bbox?.x0 ?? asNumber(word.x0),
+            x1: word.bbox?.x1 ?? asNumber(word.x1),
+            y0: word.bbox?.y0 ?? asNumber(word.y0),
+            y1: word.bbox?.y1 ?? asNumber(word.y1),
+            confidence: asNumber(word.confidence),
           })),
       })
       return
     }
-    for (const key of ["blocks", "paragraphs", "lines"]) visit(node[key])
+    visit(node.blocks)
+    visit(node.paragraphs)
+    visit(node.lines)
   }
   visit(data)
   return lines.filter((line) => line.text)

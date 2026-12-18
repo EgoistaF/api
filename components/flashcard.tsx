@@ -42,8 +42,10 @@ export function Flashcard({
         tabIndex={0}
         aria-label="Перевернуть карточку"
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" || event.key === " ") {
             event.preventDefault()
+            /* The mode flips on the same keys; stop the card flipping twice. */
+            event.stopPropagation()
             onFlip()
           }
         }}
@@ -51,7 +53,6 @@ export function Flashcard({
         <Face
           text={frontText}
           lang={frontLang}
-          label="Термин"
           showLabel={frontIsTerm}
           starred={term.starred}
           onStar={onStar}
@@ -60,7 +61,6 @@ export function Flashcard({
         <Face
           text={backText}
           lang={backLang}
-          label="Определение"
           showLabel={frontIsTerm}
           starred={term.starred}
           onStar={onStar}
@@ -75,7 +75,6 @@ export function Flashcard({
 function Face({
   text,
   lang,
-  label,
   showLabel,
   starred,
   onStar,
@@ -84,7 +83,6 @@ function Face({
 }: {
   text: string
   lang: string
-  label: string
   showLabel: boolean
   starred: boolean
   onStar?: () => void

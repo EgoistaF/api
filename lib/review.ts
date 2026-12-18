@@ -1,45 +1,57 @@
-import type { AppState, StudySet, Term } from "./types"
-import { splitArticle, type Article } from "./gender"
-import { cardOf, emptyProgress } from "./srs"
-import { VERBS } from "./verbs/data"
-import { personsFor } from "./verbs/conjugate"
-import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types"
-
-/**
- * Leitner intervals in days. A card answered correctly moves up a box and is
- * not shown again until its interval has passed — the spacing effect is what
- * moves words into long-term memory.
- */
-export const BOX_INTERVAL_DAYS = [0, 1, 2, 4, 8, 21]
-
-/**
- * Minutes to wait before a card comes back. A card you just got wrong drops to
- * box 0 and returns after a short relearning gap rather than instantly, so the
- * review queue can actually reach zero.
- */
-const BOX_INTERVAL_MINUTES = [10, 1440, 2880, 5760, 11520, 30240]
+import type { AppState, CardProgress, StudySet, Term } from "./types"
+import { splitArticle, type Article } from "./gender.ts"
+import { cardOf, directionsFor, emptyProgress, migrateCard, type Direction } from "./srs.ts"
+import { VERBS } from "./verbs/data.ts"
+import { personsFor } from "./verbs/conjugate.ts"
+import { TENSES, type Person, type Tense, type VerbEntry } from "./verbs/types.ts"
 
 const DAY = 86_400_000
 const MINUTE = 60_000
 
-export type DueCard = { set: StudySet; term: Term; box: number; dueAt: number }
+export type DueCard = { set: StudySet; term: Term; direction: Direction; box: number; dueAt: number }
 
-export function dueAtFor(lastSeen: number, box: number) {
-  if (!lastSeen) return 0
-  const minutes = BOX_INTERVAL_MINUTES[Math.min(Math.max(0, box), BOX_INTERVAL_MINUTES.length - 1)]
-  return lastSeen + minutes * MINUTE
+/** The directions this library is being learnt in, from the settings. */
+function directionsOf(state: AppState): Direction[] {
+  return directionsFor(state.settings?.reviewBothWays !== false)
+}
+
+/**
+ * When a card comes back.
+ *
+ * Every card carries its own due date, worked out from its own interval and
+ * ease when it was last answered — see applyReview. A card written by a
+ * version that only knew Leitner boxes is read through migrateCard, which
+ * turns the box it had reached into the interval it had earnt.
+ */
+export function dueAtFor(card: CardProgress) {
+  if (!card?.lastSeen) return 0
+  return card.lastSeen + migrateCard(card).interval * DAY
+}
+
+/** Days, as a learner reads them. */
+export function formatInterval(days: number) {
+  const minutes = days * 1440
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} мин`
+  if (days < 1) return `${Math.round(minutes / 60)} ч`
+  if (days < 2) return "1 день"
+  if (days < 30) return `${Math.round(days)} дн.`
+  const months = Math.round(days / 30)
+  return `${months} ${months === 1 ? "месяц" : months < 5 ? "месяца" : "месяцев"}`
 }
 
 /** Cards that have been studied before and whose interval has elapsed. */
 export function collectDue(state: AppState, now = Date.now()): DueCard[] {
   const out: DueCard[] = []
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
     for (const term of set.terms) {
-      const card = cardOf(progress, term.id)
-      if (!card.lastSeen) continue
-      const dueAt = dueAtFor(card.lastSeen, card.box)
-      if (dueAt <= now) out.push({ set, term, box: card.box, dueAt })
+      for (const direction of directions) {
+        const card = cardOf(progress, term.id, direction)
+        if (!card.lastSeen) continue
+        const dueAt = dueAtFor(card)
+        if (dueAt <= now) out.push({ set, term, direction, box: card.box, dueAt })
+      }
     }
   }
   // The most overdue first: those are closest to being forgotten.
@@ -49,12 +61,14 @@ export function collectDue(state: AppState, now = Date.now()): DueCard[] {
 /** Cards never answered yet, oldest set first. */
 export function collectFresh(state: AppState): DueCard[] {
   const out: DueCard[] = []
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
     for (const term of set.terms) {
-      const card = cardOf(progress, term.id)
-      if (card.lastSeen) continue
-      out.push({ set, term, box: 0, dueAt: 0 })
+      for (const direction of directions) {
+        if (cardOf(progress, term.id, direction).lastSeen) continue
+        out.push({ set, term, direction, box: 0, dueAt: 0 })
+      }
     }
   }
   return out
@@ -86,7 +100,7 @@ export function collectDueVerbs(state: AppState, now = Date.now()): DueVerb[] {
     if (!card?.lastSeen) continue
     const parsed = parseVerbKey(key)
     if (!parsed) continue
-    const dueAt = dueAtFor(card.lastSeen, card.box)
+    const dueAt = dueAtFor(card)
     if (dueAt <= now) out.push({ key, verb: parsed.verb, tense: parsed.tense, box: card.box, dueAt })
   }
   return out.sort((a, b) => a.dueAt - b.dueAt)
@@ -101,20 +115,19 @@ export function personForSlot(tense: Tense): Person {
 /** When the next thing becomes due, or null when nothing is scheduled. */
 export function nextDueAt(state: AppState, now = Date.now()): number | null {
   let soonest: number | null = null
-  const consider = (lastSeen: number, box: number) => {
-    if (!lastSeen) return
-    const dueAt = dueAtFor(lastSeen, box)
+  const consider = (card: CardProgress) => {
+    const dueAt = dueAtFor(card)
     if (dueAt > now && (soonest === null || dueAt < soonest)) soonest = dueAt
   }
+  const directions = directionsOf(state)
   for (const set of state.sets) {
     const progress = state.progress[set.id] ?? emptyProgress()
     for (const term of set.terms) {
-      const card = cardOf(progress, term.id)
-      consider(card.lastSeen, card.box)
+      for (const direction of directions) consider(cardOf(progress, term.id, direction))
     }
   }
   for (const [key, card] of Object.entries(state.verbProgress ?? {})) {
-    if (parseVerbKey(key)) consider(card?.lastSeen ?? 0, card?.box ?? 0)
+    if (parseVerbKey(key) && card) consider(card)
   }
   return soonest
 }
