@@ -56,8 +56,12 @@ export function ExportDialog({
   const [setColumn, setSetColumn] = React.useState(sets.length > 1)
 
   const many = sets.length > 1
-  const options = { format, columns, header, setColumn: setColumn || many }
-  const text = React.useMemo(() => buildExport(sets, options), [sets, format, columns, header, setColumn, many])
+  /* Rebuilt from the parts rather than the object: a fresh object every render
+     would make the memo pointless. */
+  const text = React.useMemo(
+    () => buildExport(sets, { format, columns, header, setColumn: setColumn || many }),
+    [sets, format, columns, header, setColumn, many],
+  )
   const total = cardCount(sets)
   const preview = text.split(/\r?\n/).filter(Boolean).slice(0, 3)
 

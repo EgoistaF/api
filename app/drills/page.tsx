@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { ArrowRight, BookOpen, CalendarCheck, Dumbbell, Gamepad2, GraduationCap, Keyboard, Languages, Layers, Volume2, Zap } from "lucide-react"
 import { VERBS } from "@/lib/verbs/data"
+import type { StudySet } from "@/lib/types"
 import { useStore } from "@/lib/store"
 import { collectArticleCards, collectDue, collectDueVerbs, formatDueIn, nextDueAt } from "@/lib/review"
 import { plural } from "@/lib/text"
@@ -31,7 +32,7 @@ export default function DrillsPage() {
     const byId = new Map(state.sets.map((set) => [set.id, set]))
     const fromRecent = state.recent.map((id) => byId.get(id)).filter(Boolean)
     const rest = state.sets.filter((set) => !state.recent.includes(set.id)).sort((a, b) => b.updatedAt - a.updatedAt)
-    return [...fromRecent, ...rest].slice(0, 6) as typeof state.sets
+    return [...fromRecent, ...rest].slice(0, 6) as StudySet[]
   }, [state.sets, state.recent])
 
   if (!ready) return <Skeleton className="mx-auto mt-10 h-96 max-w-4xl rounded-xl" />

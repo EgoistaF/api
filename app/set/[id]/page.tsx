@@ -19,7 +19,6 @@ import {
   Share2,
   Shuffle,
   Star,
-  Timer,
   Trash2,
   Volume2,
 } from "lucide-react"

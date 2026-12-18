@@ -217,7 +217,7 @@ export default function TestPage() {
       }
       total += 1
       const given = answers[question.id] ?? ""
-      let ok = false
+      let ok: boolean
       if (question.type === "written") {
         const verdict = gradeAnswer(given, question.answer, state.settings.accentInsensitive, state.settings.requireArticle)
         ok = isPassingGrade(verdict)

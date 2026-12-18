@@ -3,7 +3,6 @@ export type Term = {
   term: string
   definition: string
   starred: boolean
-  image?: string
 }
 
 export type StudySet = {
@@ -69,8 +68,6 @@ export type SetProgress = {
 export type Settings = {
   ttsEnabled: boolean
   frontIsTerm: boolean
-  shuffleDefault: boolean
-  soundEffects: boolean
   learnMode: "mixed" | "written" | "choice"
   accentInsensitive: boolean
   /** Grade der/die/das together with the noun, so a wrong article is a wrong answer. */
@@ -115,8 +112,6 @@ export type AppState = {
 export const DEFAULT_SETTINGS: Settings = {
   ttsEnabled: true,
   frontIsTerm: true,
-  shuffleDefault: false,
-  soundEffects: true,
   learnMode: "mixed",
   accentInsensitive: true,
   requireArticle: true,

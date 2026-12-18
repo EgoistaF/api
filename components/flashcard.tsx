@@ -53,7 +53,6 @@ export function Flashcard({
         <Face
           text={frontText}
           lang={frontLang}
-          label="Термин"
           showLabel={frontIsTerm}
           starred={term.starred}
           onStar={onStar}
@@ -62,7 +61,6 @@ export function Flashcard({
         <Face
           text={backText}
           lang={backLang}
-          label="Определение"
           showLabel={frontIsTerm}
           starred={term.starred}
           onStar={onStar}
@@ -77,7 +75,6 @@ export function Flashcard({
 function Face({
   text,
   lang,
-  label,
   showLabel,
   starred,
   onStar,
@@ -86,7 +83,6 @@ function Face({
 }: {
   text: string
   lang: string
-  label: string
   showLabel: boolean
   starred: boolean
   onStar?: () => void

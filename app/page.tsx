@@ -4,6 +4,7 @@ import Link from "next/link"
 import * as React from "react"
 import { ArrowRight, BookOpen, CalendarCheck, Flame, Folder, Gamepad2, GraduationCap, Keyboard, Languages, Layers, Plus, Sparkles, Timer, Zap } from "lucide-react"
 import { VERBS } from "@/lib/verbs/data"
+import type { StudySet } from "@/lib/types"
 import { useStore } from "@/lib/store"
 import { directionsFor, masteryFor, streakFromDays } from "@/lib/srs"
 import { collectDue, collectDueVerbs, formatDueIn, nextDueAt } from "@/lib/review"
@@ -29,7 +30,7 @@ export default function HomePage() {
     const byId = new Map(state.sets.map((set) => [set.id, set]))
     const recent = state.recent.map((id) => byId.get(id)).filter(Boolean)
     const rest = state.sets.filter((set) => !state.recent.includes(set.id)).sort((a, b) => b.updatedAt - a.updatedAt)
-    return [...recent, ...rest].slice(0, 8) as typeof state.sets
+    return [...recent, ...rest].slice(0, 8) as StudySet[]
   }, [state.sets, state.recent])
 
   const due = React.useMemo(
